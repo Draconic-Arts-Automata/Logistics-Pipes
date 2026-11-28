@@ -12,71 +12,66 @@ The full classic LP feature set stays; the work below adds to it.
 New features are built on `26.1` first (it is the most complete branch upstream), then ported to `main`.
 Fixes and features that are not specific to our servers are offered back upstream.
 
+## How to use the new features
+
+- **LP asks AE2 / RS**: a Provider Logistics Pipe on an ME Interface (or RS Interface) offers that network's
+  stock to the LP network, and hands requests for things the network can craft to its autocrafting.
+- **AE2 asks LP**: a Request Logistics Pipe on an ME Interface offers everything the LP network can supply
+  or craft to the AE2 network. It shows as craftable in AE2 terminals; ordering it there makes the LP
+  network deliver it into the interface, where the job picks it up.
+- **Linked networks**: an Entangled block next to a routing pipe and bound to a routing pipe of another
+  network joins the two, in any dimension; the far side needs the same, bound back. On 1.21.1, Quantum
+  Entangloporters work too: one frequency per direction, each with an entrance next to a Basic Logistics
+  Pipe (item side set to input) and an exit next to another (item side set to output).
+
 ## 0. Baseline
 
 - [x] Both jars load on a dedicated server, a client joins, and a request pipe gets 16 items from a provider
-      pipe through the request screen (2026-11-29, SlimePack and PathOfImmortals). `26.1` passes all 119 of
-      upstream's GameTests; `main` has none (upstream wrote them after the split, on the newer GameTest API).
-- [ ] Port to `main` the server fixes it lacks from `26.1`:
-  - [x] `686a9a543` - length prefixes read from packets are bounded (one packet could exhaust the heap)
-  - [ ] `dd47272f7` - dedicated server crashing at payload registration (`main` boots and plays on a dedicated
-        server without it; check whether the bug exists there at all)
-- [ ] Triage the rest of the 419 commits `main` is behind: port crash fixes and anything players hit.
+      pipe through the request screen (2026-11-29, SlimePack and PathOfImmortals).
+- [x] `686a9a543` on `main`: length prefixes read from packets are bounded (one packet could exhaust the heap).
+- [ ] `dd47272f7` (dedicated server crashing at payload registration): `main` boots and plays on a dedicated
+      server without it; check whether the bug exists there at all.
+- [ ] Triage the rest of the commits `main` is behind `26.1`: port crash fixes and anything players hit.
 
 ## 1. Crafting across LP, AE2 and RS
 
-Goal: one request is filled from whichever system can make each part, in either direction, including
-through chains of linked systems.
+| | `26.1` | `main` |
+|---|---|---|
+| LP -> AE2 crafting (provider on an ME Interface) | upstream | ported |
+| AE2 -> LP (request pipe on an ME Interface; emitable items) | done | done |
+| Loop safety (a request never goes back to the system that asked) | done | done |
+| A shared store counted once (several interfaces, storage buses between AE2 networks) | done | done |
+| Mixed chains (AE2 job -> LP crafting pipe -> ingredients from AE2 stock) | done | done |
+| Bridged: two LP networks through one AE2 network; two AE2 networks through one LP network | done | done |
+| LP -> RS crafting (provider on an RS Interface) | done, untested in game | done, untested in game |
+| An RS network counted once | done | done |
+| RS -> LP crafting | not done | not done |
 
-Already in `26.1`: an LP request can hand a craft to an AE2 network found through an ME Interface
-(`integrations/ae2/AECrafter`, behind `inventory/IExternalCrafter`); LP reads and inserts items and
-fluids in AE2 and RS networks.
+GameTests: `26.1` runs 132 (upstream's 119, 7 AE2 bridge, 5 Entangled link, 1 RS); `main` now has a
+GameTest setup with 8 (7 AE2 bridge, 1 baseline).
 
-- [ ] **AE2 -> LP crafting**: everything LP can craft shows in AE2 terminals as craftable; ordering it
-      there runs the LP craft and delivers into the ME network.
-- [ ] **Loop safety**: a craft never bounces between systems (LP asks AE2 for X, AE2 asks LP for X, ...);
-      what each side offers the other excludes what it only gets from that other side.
-- [ ] **Mixed chains**: an LP crafting tree whose ingredients come partly from AE2 crafting, partly from
-      RS crafting and partly from LP crafting pipes, with missing items reported per system.
-- [ ] **Bridged systems**, with requests, crafting and stock counts right end to end:
-  - LP -> AE2 -> AE2 -> LP: two LP networks joined through AE2 networks that are linked to each other
-    (Quantum Network Bridge, ME P2P tunnel, or a storage bus on another network's interface).
-  - AE2 -> LP -> AE2: two AE2 networks joined through an LP network.
-  - In both, an item is counted once however many systems can reach it, and a craft is not bounced
-    back into the system that asked for it.
-- [ ] Port all of the above to `main` (AE2 versions for 1.21.1).
-
-Refined Storage, lower priority (no pack uses it yet), after the AE2 work above:
-
-- [ ] **LP -> RS crafting**: an `IExternalCrafter` for Refined Storage autocrafting, mirroring `AECrafter`.
-- [ ] **RS -> LP crafting**: everything LP can craft shows in RS grids as craftable.
-- [ ] The bridged and mixed cases above with RS in place of, or next to, AE2.
-- [ ] Port to `main`.
+Notes:
+- AE2 networks joined by a Quantum Network Bridge or ME P2P are one grid to AE2, so they behave as one network.
+  Through a storage bus, the reading network sees the other's stock but not its crafting (an AE2 rule).
+- **RS -> LP is not done.** Refined Storage only takes craftable items from devices on its network (pattern
+  providers); unlike AE2 it has no way for something outside the network to offer them. It needs a pipe that
+  joins the RS network as an RS device. No pack uses RS yet.
+- LP -> RS crafting has no GameTest: an RS pattern cannot be made in a test without a player.
 
 ## 2. Linked networks (remote systems)
 
-Goal: separate LP networks - another base, another dimension - act as one, through dimensional storage.
+| | `26.1` | `main` |
+|---|---|---|
+| Entangled link | done, 5 GameTests | done, no in-game test |
+| Quantum Entangloporter link | no Mekanism for 26.1 | done, no in-game test |
+| Link drops promptly when the far side goes (break, unbind, unload, frequency change); items stay safe | done | done |
 
-Already in both branches: the **Logistics Inventory System Connector**. Connectors on the same channel
-merge their networks' routing (`RouterManager` channel connections). Items cross by being put into an
-inventory next to one connector and pulled out of an inventory next to the other, so the link needs a
-block that both ends see as the same inventory (the old EnderStorage chests). **Entangled** (in every
-pack) and Mekanism's **Quantum Entangloporter** (SlimePack) do not have one, so the connector cannot use
-them.
+The Logistics Inventory System Connector still needs a block both ends see as the same inventory, which
+Entangled and the Entangloporter are not; the links above replace it for them.
 
-`26.1` also has the model to follow instead: `integrations/tesseract/TesseractConnection`, a special
-block entity connection that joins two pipes through a pair of linked Tesseracts as if they were
-neighbors, handing each item's routing information to the far pipe.
-
-- [ ] **Entangled link**: an Entangled block bound to (or next to) a routing pipe joins it to the pipe at
-      the far end, across dimensions, on the `TesseractConnection` pattern.
-- [ ] **Entangloporter link**: two Quantum Entangloporters on the same frequency join the pipes next to
-      them the same way.
-- [ ] Requests, crafting and the request table see the linked network's items.
-- [ ] Losing the far side (its chunk unloads, the block is broken, the binding or frequency changes)
-      leaves items safe and makes the other network unavailable, rather than routing into the void.
-      Keeping the far side loaded stays out of scope.
-- [ ] Port to `main` (1.21.1 has the connector but not the Tesseract link).
+Known limits: an item that reaches the near side after its link broke waits in the pipe's buffer for about a
+minute, then is re-routed or dropped as LP does for any broken route. Cross-dimension links and real chunk
+unloading are handled in code but not covered by GameTests.
 
 ## Out of scope
 
