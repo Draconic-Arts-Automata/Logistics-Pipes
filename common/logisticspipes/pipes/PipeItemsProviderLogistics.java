@@ -20,8 +20,8 @@ import logisticspipes.interfaces.IHeadUpDisplayRenderer;
 import logisticspipes.interfaces.IHeadUpDisplayRendererProvider;
 import logisticspipes.interfaces.IOrderManagerContentReceiver;
 import logisticspipes.interfaces.routing.IAdditionalTargetInformation;
+import logisticspipes.interfaces.routing.ICraftItems;
 import logisticspipes.interfaces.routing.IFilter;
-import logisticspipes.interfaces.routing.IProvideItems;
 import logisticspipes.interfaces.routing.IRequestItems;
 import logisticspipes.modules.LogisticsModule;
 import logisticspipes.modules.ModuleProvider;
@@ -30,8 +30,11 @@ import logisticspipes.network.packets.hud.HUDStartWatchingPacket;
 import logisticspipes.network.packets.hud.HUDStopWatchingPacket;
 import logisticspipes.pipes.basic.CoreRoutedPipe;
 import logisticspipes.proxy.MainProxy;
+import logisticspipes.request.ICraftingTemplate;
+import logisticspipes.request.IPromise;
 import logisticspipes.request.RequestTree;
 import logisticspipes.request.RequestTreeNode;
+import logisticspipes.request.resources.IResource;
 import logisticspipes.routing.LogisticsPromise;
 import logisticspipes.routing.order.LogisticsOrder;
 import logisticspipes.textures.Textures;
@@ -42,7 +45,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 
-public class PipeItemsProviderLogistics extends CoreRoutedPipe implements IProvideItems, IHeadUpDisplayRendererProvider, IChestContentReceiver, IOrderManagerContentReceiver {
+public class PipeItemsProviderLogistics extends CoreRoutedPipe implements ICraftItems, IHeadUpDisplayRendererProvider, IChestContentReceiver, IOrderManagerContentReceiver {
 
 	public final LinkedList<ItemIdentifierStack> itemListOrderer = new LinkedList<>();
 	private final HUDProvider HUD = new HUDProvider(this);
@@ -89,6 +92,42 @@ public class PipeItemsProviderLogistics extends CoreRoutedPipe implements IProvi
 		}
 		providerModule.getAllItems(items, filters);
 	}
+
+	/* Crafting through an autocrafting system behind the inventory, see ModuleProvider */
+
+	@Override
+	public ICraftingTemplate addCrafting(IResource toCraft) {
+		if (!isEnabled()) {
+			return null;
+		}
+		return providerModule.addCrafting(toCraft);
+	}
+
+	@Override
+	public boolean canCraft(IResource toCraft) {
+		return isEnabled() && providerModule.canCraft(toCraft);
+	}
+
+	@Override
+	public List<ItemIdentifierStack> getCraftedItems() {
+		return providerModule.getCraftedItems();
+	}
+
+	@Override
+	public void registerExtras(IPromise promise) {
+		providerModule.registerExtras(promise);
+	}
+
+	@Override
+	public int getTodo() {
+		return providerModule.getTodo();
+	}
+
+	@Override
+	public void itemLost(ItemIdentifierStack item, IAdditionalTargetInformation info) {}
+
+	@Override
+	public void itemArrived(ItemIdentifierStack item, IAdditionalTargetInformation info) {}
 
 	@Override
 	public ModuleProvider getLogisticsModule() {
@@ -160,6 +199,7 @@ public class PipeItemsProviderLogistics extends CoreRoutedPipe implements IProvi
 							.flatMap(invUtil -> invUtil.getItems().stream())
 							.filter(item -> !providerModule.filterBlocksItem(item))
 							.collect(Collectors.toList()));
+			itemIdentifiers.addAll(providerModule.craftableItems());
 		} else {
 			providerModule.collectSpecificInterests(itemIdentifiers);
 		}

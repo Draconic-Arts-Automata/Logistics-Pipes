@@ -8,6 +8,7 @@ import logisticspipes.interfaces.IChangeListener;
 import logisticspipes.interfaces.ILPPositionProvider;
 import logisticspipes.interfaces.routing.IAdditionalTargetInformation;
 import logisticspipes.interfaces.routing.IRequestItems;
+import logisticspipes.inventory.IExternalCrafter;
 import logisticspipes.request.resources.DictResource;
 import logisticspipes.routing.order.IOrderInfoProvider.ResourceType;
 import logisticspipes.utils.item.ItemIdentifier;
@@ -61,6 +62,15 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 
 	public LogisticsItemOrder addOrder(DictResource stack, IRequestItems requester, ResourceType type, IAdditionalTargetInformation info) {
 		LogisticsItemOrder order = new LogisticsItemOrder(stack, requester, type, info);
+		orders.addLast(order);
+		listen();
+		return order;
+	}
+
+	public ExternalCraftingOrder addExternalCraftingOrder(ItemIdentifierStack stack, IRequestItems requester,
+			IAdditionalTargetInformation info, int ownerSlot, IExternalCrafter.Job job) {
+		ExternalCraftingOrder order =
+				new ExternalCraftingOrder(new DictResource(stack, null), requester, info, ownerSlot, job, false);
 		orders.addLast(order);
 		listen();
 		return order;

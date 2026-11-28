@@ -2,7 +2,9 @@ package logisticspipes.interfaces;
 
 import java.util.Map;
 import java.util.Set;
+import javax.annotation.Nullable;
 
+import logisticspipes.inventory.IExternalCrafter;
 import logisticspipes.utils.item.ItemIdentifier;
 import net.minecraft.world.item.ItemStack;
 
@@ -44,4 +46,11 @@ public interface IInventoryUtil {
 	ItemStack getItem(int slot);
 
 	ItemStack removeItem(int slot, int amount);
+
+	/**
+	 * The autocrafting system behind this inventory, or null when there is none to ask.
+	 */
+	default @Nullable IExternalCrafter getExternalCrafter() {
+		return null;
+	}
 }

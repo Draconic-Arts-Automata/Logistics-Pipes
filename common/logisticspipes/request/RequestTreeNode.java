@@ -538,6 +538,15 @@ public class RequestTreeNode {
 	}
 
 	private int getSubRequests(int nCraftingSets, ICraftingTemplate template) {
+		int craftable = template.getMaxCraftingSets(nCraftingSets);
+		if (craftable < nCraftingSets) {
+			// The crafter is short of its own ingredients: remember it to report what it lacks.
+			lastCrafterTried = template;
+			if (craftable <= 0) {
+				return 0;
+			}
+			nCraftingSets = craftable;
+		}
 		boolean failed = false;
 		List<Pair<IResource, IAdditionalTargetInformation>> stacks = template.getComponents(nCraftingSets);
 		int workSetsAvailable = nCraftingSets;
@@ -604,6 +613,10 @@ public class RequestTreeNode {
 
 		for (Pair<IResource, IAdditionalTargetInformation> stack : stacks) {
 			new RequestTreeNode(template, stack.getValue1(), this, RequestTree.defaultRequestFlags, stack.getValue2());
+		}
+		// What the crafter lacks outside the network: nodes that ask nobody, so they stay missing.
+		for (IResource missing : template.getMissingFor(nCraftingSetsNeeded)) {
+			new RequestTreeNode(template, missing, this, EnumSet.noneOf(ActiveRequestType.class), null);
 		}
 
 		addPromise(template.generatePromise(nCraftingSetsNeeded));
