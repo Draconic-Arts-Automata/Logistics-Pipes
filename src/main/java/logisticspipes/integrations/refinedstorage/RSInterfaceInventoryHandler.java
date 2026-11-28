@@ -13,11 +13,14 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import com.refinedmods.refinedstorage.api.core.Action;
+import com.refinedmods.refinedstorage.api.network.Network;
+import com.refinedmods.refinedstorage.api.network.autocrafting.AutocraftingNetworkComponent;
 import com.refinedmods.refinedstorage.api.network.storage.StorageNetworkComponent;
 import com.refinedmods.refinedstorage.api.resource.ResourceAmount;
 import com.refinedmods.refinedstorage.api.resource.ResourceKey;
 import com.refinedmods.refinedstorage.common.support.resource.ItemResource;
 
+import logisticspipes.inventory.IExternalCrafter;
 import logisticspipes.proxy.specialinventoryhandler.SpecialInventoryHandler;
 import logisticspipes.utils.item.ItemIdentifier;
 import network.rs485.logisticspipes.inventory.ProviderMode;
@@ -50,14 +53,40 @@ public class RSInterfaceInventoryHandler extends SpecialInventoryHandler impleme
      * per stack" and "leave one per type" collapse to leaving one of each type.
      */
     private final int reservePerType;
+    /**
+     * The network behind the Interface, which every Interface of it shows alike; null on the factory.
+     */
+    @Nullable
+    private final Network network;
 
     public RSInterfaceInventoryHandler() {
-        this(null, 0);
+        this(null, 0, null);
     }
 
-    private RSInterfaceInventoryHandler(@Nullable StorageNetworkComponent storage, int reservePerType) {
+    private RSInterfaceInventoryHandler(@Nullable StorageNetworkComponent storage, int reservePerType,
+        @Nullable Network network) {
         this.storage = storage;
         this.reservePerType = reservePerType;
+        this.network = network;
+    }
+
+    @Nullable
+    @Override
+    public Object getSharedStorageKey() {
+        return network;
+    }
+
+    /**
+     * The network's autocrafting, or null when it has none or this is the factory.
+     */
+    @Nullable
+    @Override
+    public IExternalCrafter getExternalCrafter() {
+        if (network == null) {
+            return null;
+        }
+        AutocraftingNetworkComponent autocrafting = network.getComponent(AutocraftingNetworkComponent.class);
+        return autocrafting == null ? null : new RSCrafter(autocrafting);
     }
 
     /* Factory */
@@ -75,12 +104,13 @@ public class RSInterfaceInventoryHandler extends SpecialInventoryHandler impleme
     @Nullable
     @Override
     public SpecialInventoryHandler getUtilForTile(BlockEntity tile, @Nullable Direction direction, ProviderMode mode) {
-        StorageNetworkComponent found = RSNetworks.findStorage(tile, direction);
+        Network network = RSNetworks.findNetwork(tile, direction);
+        StorageNetworkComponent found = network == null ? null : network.getComponent(StorageNetworkComponent.class);
         if (found == null) {
             return null;
         }
         int reserve = mode.getHideOnePerStack() || mode.getHideOnePerType() ? 1 : 0;
-        return new RSInterfaceInventoryHandler(found, reserve);
+        return new RSInterfaceInventoryHandler(found, reserve, network);
     }
 
     /* Queries */

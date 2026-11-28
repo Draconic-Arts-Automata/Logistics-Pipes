@@ -12,6 +12,7 @@ import com.refinedmods.refinedstorage.api.network.node.container.NetworkNodeCont
 import com.refinedmods.refinedstorage.api.network.storage.StorageNetworkComponent;
 import com.refinedmods.refinedstorage.api.storage.Actor;
 import com.refinedmods.refinedstorage.common.api.support.network.NetworkNodeContainerProvider;
+import com.refinedmods.refinedstorage.common.iface.InterfaceBlockEntity;
 import com.refinedmods.refinedstorage.neoforge.api.RefinedStorageNeoForgeApi;
 
 /**
@@ -36,6 +37,19 @@ public final class RSNetworks {
      */
     @Nullable
     public static StorageNetworkComponent findStorage(BlockEntity blockEntity, @Nullable Direction dir) {
+        Network network = findNetwork(blockEntity, dir);
+        return network == null ? null : network.getComponent(StorageNetworkComponent.class);
+    }
+
+    /**
+     * The network behind an Interface, or null when there is none it is connected to. Only Interfaces
+     * count: other RS devices are not a way into the network for pipes.
+     */
+    @Nullable
+    public static Network findNetwork(BlockEntity blockEntity, @Nullable Direction dir) {
+        if (!(blockEntity instanceof InterfaceBlockEntity)) {
+            return null;
+        }
         Level level = blockEntity.getLevel();
         if (level == null) {
             return null;
@@ -50,13 +64,9 @@ public final class RSNetworks {
                 continue;
             }
             Network network = node.getNetwork();
-            if (network == null) {
-                // Not connected to anything yet; nothing to expose rather than an empty network.
-                continue;
-            }
-            StorageNetworkComponent component = network.getComponent(StorageNetworkComponent.class);
-            if (component != null) {
-                return component;
+            // Not connected to anything yet: nothing to expose rather than an empty network.
+            if (network != null && network.getComponent(StorageNetworkComponent.class) != null) {
+                return network;
             }
         }
         return null;
