@@ -36,6 +36,7 @@ import logisticspipes.data.LPParticleProvider;
 import logisticspipes.data.LPSpriteSourceProvider;
 import logisticspipes.data.models.LPBlockModelProvider;
 import logisticspipes.data.models.LPItemModelProvider;
+import logisticspipes.data.gametest.LPGameTests;
 import logisticspipes.data.recipes.LPRecipeProvider;
 import logisticspipes.integrations.entangled.EntangledConnection;
 import logisticspipes.integrations.mekanism.EntangloporterConnection;
@@ -111,6 +112,7 @@ public class LogisticsPipes {
         modEventBus.addListener(this::handleCommonSetup);
         modEventBus.addListener(this::handleLoadComplete);
         modEventBus.addListener(this::handleGatherData);
+        LPGameTests.register(modEventBus);
 
         if (dist.isClient()) {
             ClientManager.init(modEventBus);
