@@ -5,6 +5,7 @@ import java.util.function.Consumer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
@@ -36,6 +37,8 @@ import logisticspipes.data.LPSpriteSourceProvider;
 import logisticspipes.data.models.LPBlockModelProvider;
 import logisticspipes.data.models.LPItemModelProvider;
 import logisticspipes.data.recipes.LPRecipeProvider;
+import logisticspipes.integrations.entangled.EntangledConnection;
+import logisticspipes.integrations.mekanism.EntangloporterConnection;
 import logisticspipes.logistics.LogisticsFluidManager;
 import logisticspipes.logistics.LogisticsManager;
 import logisticspipes.network.NewGuiHandler;
@@ -167,6 +170,12 @@ public class LogisticsPipes {
         SimpleServiceLocator.setInventoryUtilFactory(new InventoryUtilFactory());
         SimpleServiceLocator.setSpecialConnectionHandler(new SpecialPipeConnection());
         SimpleServiceLocator.setSpecialConnectionHandler(new SpecialTileConnection());
+        if (ModList.get().isLoaded(LPConstants.ENTANGLED_MOD_ID)) {
+            SimpleServiceLocator.specialtileconnection.registerHandler(new EntangledConnection());
+        }
+        if (ModList.get().isLoaded(LPConstants.MEKANISM_MOD_ID)) {
+            SimpleServiceLocator.specialtileconnection.registerHandler(new EntangloporterConnection());
+        }
         SimpleServiceLocator.setSpecialTankHandler(new SpecialTankHandler());
         SimpleServiceLocator.setMachineProgressProvider(new MachineProgressProvider());
         SimpleServiceLocator.setRoutedItemHelper(new RoutedItemHelper());

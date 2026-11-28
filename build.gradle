@@ -156,6 +156,13 @@ repositories {
         name 'Refined Storage'
         url 'https://maven.creeperhost.net'
     }
+    maven {
+        name 'Modrinth'
+        url 'https://api.modrinth.com/maven'
+        content {
+            includeGroup 'maven.modrinth'
+        }
+    }
 }
 
 configurations {
@@ -195,7 +202,15 @@ dependencies {
         transitive = false
     }
 
-    localRuntime "curse.maven:mekanism-268560:7904058"
+    compileOnly "curse.maven:mekanism-268560:$mekanism_id"
+    localRuntime "curse.maven:mekanism-268560:$mekanism_id"
+
+    compileOnly "curse.maven:entangled-301034:$entangled_id"
+    compileOnly "maven.modrinth:supermartijn642s-core-lib:$sm_core_lib_version"
+    localRuntime "curse.maven:entangled-301034:$entangled_id"
+    localRuntime "maven.modrinth:supermartijn642s-core-lib:$sm_core_lib_version"
+    localRuntime "maven.modrinth:supermartijn642s-config-lib:$sm_config_lib_version"
+
     testImplementation "org.jetbrains.kotlin:kotlin-test:2.4.0"
 }
 

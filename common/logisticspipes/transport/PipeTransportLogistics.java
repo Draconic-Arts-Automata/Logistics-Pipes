@@ -330,11 +330,17 @@ public class PipeTransportLogistics {
 
 		if (data.getDestinationUUID() == null) {
 			ItemIdentifierStack stack = data.getItemIdentifierStack();
+			int arrived = stack.getStackSize();
 			ItemRoutingInformation result = getRoutedPipe().getQueuedForItemStack(stack);
 			if (result != null) {
 				data.setInformation(result);
 				data.getInfo().setItem(stack);
 				blocked = data.input.getOpposite();
+				if (arrived > stack.getStackSize()) {
+					// The information was for part of the stack only, say two transfers that a link block
+					// merged on the way: the rest goes round again on its own, to pick up the next one.
+					itemBuffer.add(new Triplet<>(stack.getItem().makeStack(arrived - stack.getStackSize()), new Pair<>(0, 0), null));
+				}
 			}
 		}
 
