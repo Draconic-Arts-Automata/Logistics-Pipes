@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import javax.annotation.Nullable;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -18,11 +19,13 @@ import appeng.api.networking.IGrid;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 
 import logisticspipes.inventory.IExternalCrafter;
 import logisticspipes.proxy.specialinventoryhandler.SpecialInventoryHandler;
+import logisticspipes.routing.IRouter;
 import logisticspipes.utils.item.ItemIdentifier;
 import network.rs485.logisticspipes.inventory.ProviderMode;
 
@@ -64,17 +67,35 @@ public class AEInterfaceInventoryHandler extends SpecialInventoryHandler impleme
      */
     @Nullable
     private final IExternalCrafter crafter;
+    /**
+     * The network behind the interface, which every interface of it shows alike; null when it is not
+     * active or this is the factory.
+     */
+    @Nullable
+    private final IGrid grid;
+    /** Where the interface is, and its side facing the pipe: to find the pipe asking. */
+    @Nullable
+    private final Level level;
+    @Nullable
+    private final BlockPos interfacePos;
+    @Nullable
+    private final Direction side;
 
     public AEInterfaceInventoryHandler() {
-        this(null, IActionSource.empty(), 0, null);
+        this(null, IActionSource.empty(), 0, null, null, null, null, null);
     }
 
     private AEInterfaceInventoryHandler(@Nullable MEStorage storage, IActionSource source, int reservePerType,
-        @Nullable IExternalCrafter crafter) {
+        @Nullable IExternalCrafter crafter, @Nullable IGrid grid, @Nullable Level level,
+        @Nullable BlockPos interfacePos, @Nullable Direction side) {
         this.storage = storage;
         this.source = source;
         this.reservePerType = reservePerType;
         this.crafter = crafter;
+        this.grid = grid;
+        this.level = level;
+        this.interfacePos = interfacePos;
+        this.side = side;
     }
 
     /* Factory */
@@ -101,14 +122,23 @@ public class AEInterfaceInventoryHandler extends SpecialInventoryHandler impleme
         IActionSource source = AE2Networks.actionSource(blockEntity);
         IGrid grid = AE2Networks.findActiveGrid(blockEntity, direction);
         Level level = blockEntity.getLevel();
-        IExternalCrafter crafter = grid != null && level != null ? new AECrafter(grid, level, source) : null;
-        return new AEInterfaceInventoryHandler(found, source, reserve, crafter);
+        IExternalCrafter crafter = grid != null && level != null
+            ? new AECrafter(grid, level, source, blockEntity.getBlockPos(), direction)
+            : null;
+        return new AEInterfaceInventoryHandler(found, source, reserve, crafter, grid, level,
+            blockEntity.getBlockPos(), direction);
     }
 
     @Nullable
     @Override
     public IExternalCrafter getExternalCrafter() {
         return crafter;
+    }
+
+    @Nullable
+    @Override
+    public Object getSharedStorageKey() {
+        return grid;
     }
 
     /* Queries */
@@ -132,14 +162,27 @@ public class AEInterfaceInventoryHandler extends SpecialInventoryHandler impleme
         return (int) Math.min(usable, Integer.MAX_VALUE);
     }
 
+    /**
+     * What the network sees of other AE2 networks through storage buses, where the asking Logistics
+     * Pipes network reads those networks directly too: left out here, so that it is counted once.
+     */
+    private KeyCounter readElsewhere() {
+        if (grid == null || level == null || interfacePos == null) {
+            return new KeyCounter();
+        }
+        IRouter router = AE2Networks.pipeRouter(level, interfacePos, side);
+        return router == null ? new KeyCounter() : AE2Networks.readElsewhere(grid, level, router);
+    }
+
     @Override
     public Map<ItemIdentifier, Integer> getItemsAndCount() {
         Map<ItemIdentifier, Integer> result = new HashMap<>();
+        KeyCounter elsewhere = readElsewhere();
         for (Object2LongMap.Entry<AEKey> entry : storage().getAvailableStacks()) {
             if (!(entry.getKey() instanceof AEItemKey itemKey)) {
                 continue;
             }
-            int count = available(entry.getLongValue());
+            int count = available(entry.getLongValue() - elsewhere.get(itemKey));
             if (count <= 0) {
                 continue;
             }

@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import javax.annotation.Nullable;
 import logisticspipes.interfaces.routing.IRequestItems;
+import logisticspipes.inventory.ExternalBridges;
 import logisticspipes.modules.LogisticsModule;
 import logisticspipes.network.NewGuiHandler;
 import logisticspipes.network.guis.pipe.NormalOrdererGui;
@@ -37,6 +38,12 @@ import net.minecraft.world.item.Item;
 public class PipeItemsRequestLogistics extends CoreRoutedPipe implements IRequestItems {
 
 	private final LinkedList<Map<ItemIdentifier, Integer>> history = new LinkedList<>();
+
+	/**
+	 * Lets the storage systems next to this pipe - an AE2 network through an ME Interface - ask the
+	 * network for items, which this pipe then receives and puts into them.
+	 */
+	private final ExternalBridges.Holder bridges = new ExternalBridges.Holder();
 
 	public PipeItemsRequestLogistics(Item item) {
 		super(item);
@@ -74,6 +81,7 @@ public class PipeItemsRequestLogistics extends CoreRoutedPipe implements IReques
 	@Override
 	public void enabledUpdateEntity() {
 		super.enabledUpdateEntity();
+		bridges.tick(this);
 		if (getWorld().getGameTime() % 1200 == 0) {
 			history.addLast(SimpleServiceLocator.logisticsManager.getAvailableItems(getRouter().getIRoutersByCost()));
 			if (history.size() > 20) {
@@ -85,6 +93,18 @@ public class PipeItemsRequestLogistics extends CoreRoutedPipe implements IReques
 	@Override
 	public ItemSendMode getItemSendMode() {
 		return ItemSendMode.Normal;
+	}
+
+	@Override
+	public void invalidate() {
+		bridges.dispose();
+		super.invalidate();
+	}
+
+	@Override
+	public void onChunkUnload() {
+		bridges.dispose();
+		super.onChunkUnload();
 	}
 
 	@CCCommand(description = "Requests the given ItemIdentifierStack")

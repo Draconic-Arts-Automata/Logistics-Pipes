@@ -8,6 +8,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import javax.annotation.Nullable;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 
 import appeng.api.networking.IGrid;
@@ -23,6 +25,8 @@ import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import logisticspipes.LogisticsPipes;
 import logisticspipes.inventory.IExternalCrafter;
 import logisticspipes.inventory.IExternalCrafter.SettledJob;
+import logisticspipes.inventory.SharedStorage;
+import logisticspipes.routing.IRouter;
 import logisticspipes.utils.item.ItemIdentifier;
 
 /**
@@ -53,19 +57,29 @@ public final class AECrafter implements IExternalCrafter {
     private final ICraftingService crafting;
     private final Level level;
     private final IActionSource source;
+    /** The ME Interface asked through, and its side facing the provider pipe asking (null: unknown). */
+    private final BlockPos interfacePos;
+    @Nullable
+    private final Direction side;
 
-    public AECrafter(IGrid grid, Level level, IActionSource source) {
+    public AECrafter(IGrid grid, Level level, IActionSource source, BlockPos interfacePos,
+        @Nullable Direction side) {
         this.grid = grid;
         this.crafting = grid.getCraftingService();
         this.level = level;
         this.source = source;
+        this.interfacePos = interfacePos;
+        this.side = side;
     }
 
     @Override
     public Set<ItemIdentifier> getCraftables() {
+        IRouter requester = requester();
+        Set<AEKey> candidates = new HashSet<>(crafting.getCraftables(AEItemKey.filter()));
+        candidates.addAll(AEBridge.offeredTo(grid));
         Set<ItemIdentifier> result = new HashSet<>();
-        for (AEKey key : crafting.getCraftables(AEItemKey.filter())) {
-            if (key instanceof AEItemKey itemKey) {
+        for (AEKey key : candidates) {
+            if (key instanceof AEItemKey itemKey && craftableWithoutUs(itemKey, requester)) {
                 result.add(ItemIdentifier.get(itemKey.getReadOnlyStack()));
             }
         }
@@ -75,7 +89,65 @@ public final class AECrafter implements IExternalCrafter {
     @Override
     public boolean canCraft(ItemIdentifier item) {
         AEItemKey key = AEItemKey.of(item.makeNormalStack(1));
-        return key != null && crafting.isCraftable(key);
+        return key != null && craftableWithoutUs(key, requester());
+    }
+
+    /* Keeping crafting from going round in circles */
+
+    /**
+     * Whether the network can make {@code key} without the asking Logistics Pipes network: with a
+     * pattern, or by emitting it - other than through a bridge of the asking network, which would hand
+     * the request straight back.
+     */
+    private boolean craftableWithoutUs(AEKey key, @Nullable IRouter requester) {
+        return crafting.isCraftable(key) || emittedWithoutUs(key, requester);
+    }
+
+    /**
+     * Whether something other than a bridge of the asking network emits {@code key} for the network:
+     * a level emitter with a crafting card, or a bridge of another Logistics Pipes network.
+     */
+    private boolean emittedWithoutUs(AEKey key, @Nullable IRouter requester) {
+        if (!crafting.canEmitFor(key)) {
+            return false;
+        }
+        Set<Integer> bridges = AEBridge.offeringRouters(grid, key);
+        if (bridges.isEmpty()) {
+            return true; // only emitted by something that is not a bridge
+        }
+        if (requester == null) {
+            return false; // the asker is unknown: count every bridge as its own, so as to ask less
+        }
+        for (int bridge : bridges) {
+            if (!SharedStorage.reaches(requester, bridge)) {
+                return true;
+            }
+        }
+        // Every bridge offering it belongs to the asking network. Something else may emit it too,
+        // but AE2 cannot be told to leave the bridges out, so do not count on that.
+        return false;
+    }
+
+    /**
+     * Whether a plan relies on something only the asking Logistics Pipes network would supply: such a
+     * job would come back to it while it is waiting on the job.
+     */
+    private boolean reliesOnUs(ICraftingPlan plan) {
+        IRouter requester = requester();
+        for (var entry : plan.emittedItems()) {
+            if (!crafting.isCraftable(entry.getKey()) && !emittedWithoutUs(entry.getKey(), requester)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The router of the pipe asking through the interface, or null when it cannot be found.
+     */
+    @Nullable
+    private IRouter requester() {
+        return AE2Networks.pipeRouter(level, interfacePos, side);
     }
 
     @Override
@@ -92,6 +164,9 @@ public final class AECrafter implements IExternalCrafter {
         }
         if (plan.simulation()) {
             return new Calculation(0, missingItems(plan));
+        }
+        if (reliesOnUs(plan)) {
+            return new Calculation(0, Map.of());
         }
         int craftable = (int) Math.min(plan.finalOutput().amount(), amount);
         if (craftable >= amount) {
@@ -137,7 +212,7 @@ public final class AECrafter implements IExternalCrafter {
 
     private boolean submit(ICraftingPlan plan) {
         // A simulation is what AE2 hands back when something is missing: it cannot be started.
-        if (plan.simulation()) {
+        if (plan.simulation() || reliesOnUs(plan)) {
             return false;
         }
         ICraftingSubmitResult submitted = crafting.submitJob(plan, null, null, false, source);

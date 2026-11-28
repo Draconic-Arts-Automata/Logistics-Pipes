@@ -29,6 +29,7 @@ import logisticspipes.interfaces.routing.IFilter;
 import logisticspipes.interfaces.routing.IProvideItems;
 import logisticspipes.interfaces.routing.IRequestItems;
 import logisticspipes.inventory.IExternalCrafter;
+import logisticspipes.inventory.SharedStorage;
 import logisticspipes.logistics.LogisticsManager;
 import logisticspipes.logisticspipes.IRoutedItem;
 import logisticspipes.network.NewGuiHandler;
@@ -72,6 +73,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import network.rs485.logisticspipes.connection.NeighborTileEntity;
 import network.rs485.logisticspipes.inventory.IItemIdentifierInventory;
@@ -194,6 +196,7 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 		if (service.isNthTick(6)) {
 			checkUpdate(null);
 		}
+		touchSharedStores(service);
 		if (ticksRun < RESTART_PATIENCE_TICKS) {
 			ticksRun++;
 		}
@@ -354,7 +357,53 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 		if (service == null) return Stream.empty();
 		return service.getAvailableAdjacent().inventories().stream()
 				.map(this::getInventoryUtilWithMode)
-				.filter(Objects::nonNull);
+				.filter(Objects::nonNull)
+				.filter(this::offersStore);
+	}
+
+	/**
+	 * The inventories this provider offers {@code item} from: those of {@link #inventoriesWithMode}
+	 * that the request being worked out does not leave out for it.
+	 */
+	private Stream<IInventoryUtil> inventoriesFor(ItemIdentifier item) {
+		return inventoriesWithMode().filter(inv -> !SharedStorage.isExcluded(inv.getSharedStorageKey(), item));
+	}
+
+	/**
+	 * Whether this provider offers {@code inventory}: always, unless it is a view of a shared store
+	 * that another provider of the network offers already, or that the request being worked out
+	 * leaves out entirely. See {@link SharedStorage}.
+	 */
+	private boolean offersStore(IInventoryUtil inventory) {
+		Object key = inventory.getSharedStorageKey();
+		if (key == null) {
+			return true;
+		}
+		if (SharedStorage.isExcluded(key, null)) {
+			return false;
+		}
+		IPipeServiceProvider service = this.service;
+		Level level = getWorld();
+		return service == null || level == null
+				|| SharedStorage.isReader(key, service.getRouter(), level.getGameTime());
+	}
+
+	/**
+	 * Tells {@link SharedStorage} which shared stores this provider faces, so that the providers
+	 * facing one store agree on which of them offers it.
+	 */
+	private void touchSharedStores(IPipeServiceProvider service) {
+		Level level = getWorld();
+		if (level == null) {
+			return;
+		}
+		for (NeighborTileEntity<BlockEntity> neighbor : service.getAvailableAdjacent().inventories()) {
+			IInventoryUtil inventory = getInventoryUtilWithMode(neighbor);
+			Object key = inventory == null ? null : inventory.getSharedStorageKey();
+			if (key != null) {
+				SharedStorage.touch(key, service.getRouter(), level.getGameTime());
+			}
+		}
 	}
 
 	@Override
@@ -419,7 +468,8 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 		if (filterBlocksItem(item)) {
 			return null;
 		}
-		return externalCrafters().filter(crafter -> crafter.canCraft(item)).findFirst().orElse(null);
+		return inventoriesFor(item).map(IInventoryUtil::getExternalCrafter).filter(Objects::nonNull)
+				.filter(crafter -> crafter.canCraft(item)).findFirst().orElse(null);
 	}
 
 	@Nullable
@@ -608,7 +658,7 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 
 	public int getTotalItemCount(final ItemIdentifier item) {
 		if (filterBlocksItem(item)) return 0;
-		return inventoriesWithMode().map(invUtil -> invUtil.itemCount(item)).reduce(Integer::sum).orElse(0);
+		return inventoriesFor(item).map(invUtil -> invUtil.itemCount(item)).reduce(Integer::sum).orElse(0);
 	}
 
 	/*** GUI STUFF ***/

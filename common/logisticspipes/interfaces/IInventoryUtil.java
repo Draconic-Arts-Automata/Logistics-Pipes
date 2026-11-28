@@ -53,4 +53,13 @@ public interface IInventoryUtil {
 	default @Nullable IExternalCrafter getExternalCrafter() {
 		return null;
 	}
+
+	/**
+	 * The store this inventory is one view of, when other inventories can be views of the same one -
+	 * every ME Interface of one AE2 network shows the same network - or null when it stands alone.
+	 * Compared with {@code equals}; see {@link logisticspipes.inventory.SharedStorage}.
+	 */
+	default @Nullable Object getSharedStorageKey() {
+		return null;
+	}
 }

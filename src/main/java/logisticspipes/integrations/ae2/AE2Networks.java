@@ -2,7 +2,9 @@ package logisticspipes.integrations.ae2;
 
 import javax.annotation.Nullable;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import appeng.api.networking.IGrid;
@@ -11,7 +13,14 @@ import appeng.api.networking.IInWorldGridNodeHost;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.networking.storage.IStorageService;
+import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
+import appeng.parts.storagebus.StorageBusPart;
+
+import logisticspipes.inventory.SharedStorage;
+import logisticspipes.pipes.basic.CoreRoutedPipe;
+import logisticspipes.pipes.basic.LogisticsTileGenericPipe;
+import logisticspipes.routing.IRouter;
 
 /**
  * Finds the Applied Energistics network behind a block, shared by the item and fluid handlers and
@@ -77,5 +86,49 @@ public final class AE2Networks {
      */
     public static IActionSource actionSource(BlockEntity blockEntity) {
         return blockEntity instanceof IActionHost host ? IActionSource.ofMachine(host) : IActionSource.empty();
+    }
+
+    /**
+     * The router of the Logistics Pipes pipe on side {@code side} of the ME Interface at
+     * {@code interfacePos}, or null when there is none or the side is unknown.
+     */
+    @Nullable
+    public static IRouter pipeRouter(Level level, BlockPos interfacePos, @Nullable Direction side) {
+        if (side == null) {
+            return null;
+        }
+        BlockEntity blockEntity = level.getBlockEntity(interfacePos.relative(side));
+        if (blockEntity instanceof LogisticsTileGenericPipe pipeEntity
+            && pipeEntity.pipe instanceof CoreRoutedPipe routedPipe) {
+            return routedPipe.getRouter();
+        }
+        return null;
+    }
+
+    /**
+     * What {@code grid} sees, through its storage buses, of other AE2 networks that the network of
+     * {@code router} reads directly as well - through a provider pipe on one of their interfaces.
+     * Counting it again here would count it twice.
+     */
+    public static KeyCounter readElsewhere(IGrid grid, Level level, IRouter router) {
+        KeyCounter seen = new KeyCounter();
+        for (StorageBusPart bus : grid.getActiveMachines(StorageBusPart.class)) {
+            BlockEntity host = bus.getBlockEntity();
+            Direction side = bus.getSide();
+            if (host == null || side == null) {
+                continue;
+            }
+            BlockEntity target = level.getBlockEntity(host.getBlockPos().relative(side));
+            IGrid other = target == null ? null : findActiveGrid(target, side.getOpposite());
+            if (other == null || other == grid
+                || !SharedStorage.isFacedInNetwork(other, router, level.getGameTime())) {
+                continue;
+            }
+            MEStorage view = bus.getInternalHandler();
+            if (view != null) {
+                seen.addAll(view.getAvailableStacks());
+            }
+        }
+        return seen;
     }
 }
