@@ -31,8 +31,7 @@ import network.rs485.logisticspipes.inventory.ProviderMode;
 
 /**
  * Exposes the contents of an Applied Energistics 2 network to Logistics Pipes, so that a provider
- * pipe placed against an ME Interface (or any other block that hosts a grid node) can see and
- * supply what the network stores.
+ * pipe placed against an ME Interface, block or part, can see and supply what the network stores.
  *
  * <p>When the network has autocrafting, it is offered through {@link #getExternalCrafter()}, so the
  * provider can also have the network make what it does not hold.</p>
