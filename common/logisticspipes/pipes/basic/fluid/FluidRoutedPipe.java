@@ -27,6 +27,8 @@ import logisticspipes.utils.FluidSinkReply;
 import logisticspipes.utils.item.ItemIdentifierStack;
 import logisticspipes.utils.tuples.Pair;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -308,5 +310,27 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 	@Override
 	public LogisticsOrderManager<?, ?> getOrderManager() {
 		return getFluidOrderManager();
+	}
+
+	@Override
+	public void writeToNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider) {
+		super.writeToNBT(nbttagcompound, provider);
+		if (orderFluidManager != null) {
+			orderFluidManager.writeToNBT(nbttagcompound, provider);
+		}
+	}
+
+	@Override
+	public void readFromNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider) {
+		super.readFromNBT(nbttagcompound, provider);
+		getFluidOrderManager().readFromNBT(nbttagcompound, provider);
+	}
+
+	@Override
+	protected void restoreSavedOrders() {
+		super.restoreSavedOrders();
+		if (orderFluidManager != null) {
+			orderFluidManager.restoreSavedOrders();
+		}
 	}
 }

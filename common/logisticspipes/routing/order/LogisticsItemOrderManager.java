@@ -1,20 +1,40 @@
 package logisticspipes.routing.order;
 
+import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Optional;
+import javax.annotation.Nullable;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import logisticspipes.interfaces.IChangeListener;
 import logisticspipes.interfaces.ILPPositionProvider;
 import logisticspipes.interfaces.routing.IAdditionalTargetInformation;
 import logisticspipes.interfaces.routing.IRequestItems;
 import logisticspipes.inventory.IExternalCrafter;
+import logisticspipes.pipes.basic.CoreRoutedPipe;
 import logisticspipes.request.resources.DictResource;
 import logisticspipes.routing.order.IOrderInfoProvider.ResourceType;
 import logisticspipes.utils.item.ItemIdentifier;
 import logisticspipes.utils.item.ItemIdentifierStack;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.resources.RegistryOps;
+import net.minecraft.world.item.ItemStack;
 
 public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsItemOrder, DictResource.Identifier> {
+
+	/**
+	 * Where the orders are saved in the pipe's data.
+	 */
+	public static final String SAVE_KEY = "itemOrders";
+
+	private final SavedOrders<SavedItemOrder> savedOrders = new SavedOrders<>();
 
 	private static class IC implements LogisticsOrderLinkedList.IIdentityProvider<LogisticsItemOrder, DictResource.Identifier> {
 
@@ -117,5 +137,113 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 			itemCount += request.getResource().stack.getStackSize();
 		}
 		return itemCount;
+	}
+
+	/* Kept across a reload */
+
+	public void writeToNBT(CompoundTag tag, HolderLookup.Provider provider) {
+		List<SavedItemOrder> toSave = new ArrayList<>(savedOrders.pending());
+		for (LogisticsItemOrder order : orders) {
+			SavedItemOrder saved = SavedItemOrder.of(order);
+			if (saved != null) {
+				toSave.add(saved);
+			}
+		}
+		if (!toSave.isEmpty()) {
+			SavedItemOrder.CODEC.listOf().encodeStart(RegistryOps.create(NbtOps.INSTANCE, provider), toSave)
+					.ifSuccess(saved -> tag.put(SAVE_KEY, saved));
+		}
+	}
+
+	public void readFromNBT(CompoundTag tag, HolderLookup.Provider provider) {
+		List<SavedItemOrder> saved = List.of();
+		if (tag.contains(SAVE_KEY)) {
+			saved = SavedItemOrder.CODEC.listOf().parse(RegistryOps.create(NbtOps.INSTANCE, provider), tag.get(SAVE_KEY))
+					.result().orElse(List.of());
+		}
+		savedOrders.load(saved);
+	}
+
+	/**
+	 * Turns the orders read back from the saved world into live ones, as the pipes they go to load.
+	 * Called on the server every tick.
+	 */
+	public void restoreSavedOrders() {
+		savedOrders.restore(this::restore, pos);
+	}
+
+	private boolean restore(SavedItemOrder saved) {
+		IRequestItems destination = null;
+		if (saved.type() != ResourceType.EXTRA) {
+			CoreRoutedPipe pipe = saved.target().findPipe();
+			if (pipe == null) {
+				return false;
+			}
+			destination = pipe;
+		}
+		DictResource resource = new DictResource(new ItemIdentifierStack(saved.item(), saved.amount()), destination)
+				.loadFromBitSet(BitSet.valueOf(new long[] { saved.fuzzyFlags() }));
+		IAdditionalTargetInformation info = saved.target().information();
+		LogisticsItemOrder order;
+		if (destination == null) {
+			order = new LogisticsItemOrderExtra(resource, null, ResourceType.EXTRA, null);
+		} else if (saved.externalOwner().isPresent()) {
+			order = new ExternalCraftingOrder(resource, destination, info, saved.externalOwner().get(), null,
+					saved.accepted());
+		} else {
+			order = new LogisticsItemOrder(resource, destination, saved.type(), info);
+		}
+		orders.addLast(order);
+		listen();
+		return true;
+	}
+
+	/**
+	 * An order as saved with the world.
+	 *
+	 * @param externalOwner for an order handed to an autocrafting system, the slot of the provider
+	 *                      module it belongs to
+	 * @param accepted      whether that system had taken it on
+	 */
+	private record SavedItemOrder(ItemIdentifier item, int amount, int fuzzyFlags, ResourceType type,
+			SavedOrders.Target target, Optional<Integer> externalOwner, boolean accepted) {
+
+		static final Codec<SavedItemOrder> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+				ItemStack.CODEC.xmap(ItemIdentifier::get, item -> item.makeNormalStack(1))
+						.fieldOf("item").forGetter(SavedItemOrder::item),
+				Codec.INT.fieldOf("amount").forGetter(SavedItemOrder::amount),
+				Codec.INT.optionalFieldOf("fuzzyFlags", 0).forGetter(SavedItemOrder::fuzzyFlags),
+				Codec.STRING.xmap(ResourceType::valueOf, ResourceType::name)
+						.fieldOf("type").forGetter(SavedItemOrder::type),
+				SavedOrders.Target.CODEC.fieldOf("target").forGetter(SavedItemOrder::target),
+				Codec.INT.optionalFieldOf("externalOwner").forGetter(SavedItemOrder::externalOwner),
+				Codec.BOOL.optionalFieldOf("accepted", false).forGetter(SavedItemOrder::accepted)
+		).apply(instance, SavedItemOrder::new));
+
+		/**
+		 * The order as it can be saved, or null when it is done, going nowhere, or turned down.
+		 */
+		@Nullable
+		static SavedItemOrder of(LogisticsItemOrder order) {
+			if (order.isFinished() || order.getAmount() <= 0) {
+				return null;
+			}
+			SavedOrders.Target target = SavedOrders.Target.of(order.getRouter(), order.getInformation());
+			if (target == null || (order.getType() != ResourceType.EXTRA && target.router().isEmpty())) {
+				return null;
+			}
+			Optional<Integer> externalOwner = Optional.empty();
+			boolean accepted = false;
+			if (order instanceof ExternalCraftingOrder external) {
+				if (external.hasFailed()) {
+					return null;
+				}
+				externalOwner = Optional.of(external.getOwnerSlot());
+				accepted = external.isAccepted();
+			}
+			long[] flags = order.getResource().getBitSet().toLongArray();
+			return new SavedItemOrder(order.getResource().getItem(), order.getAmount(),
+					flags.length == 0 ? 0 : (int) flags[0], order.getType(), target, externalOwner, accepted);
+		}
 	}
 }

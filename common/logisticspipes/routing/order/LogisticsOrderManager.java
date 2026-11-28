@@ -29,7 +29,7 @@ public abstract class LogisticsOrderManager<T extends LogisticsOrder, I> impleme
 	protected final LogisticsOrderLinkedList<T, I> orders;
 	protected IChangeListener listener = null;
 	protected PlayerCollectionList watchingPlayers = new PlayerCollectionList();
-	private ILPPositionProvider pos;
+	protected final ILPPositionProvider pos;
 
 	public LogisticsOrderManager(LogisticsOrderLinkedList<T, I> orders, ILPPositionProvider pos) {
 		this.orders = orders;

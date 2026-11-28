@@ -277,6 +277,7 @@ public class LogisticsTileGenericPipe extends LPMicroblockTileEntity
 	public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
 		sendInitPacket = true;
 		CompoundTag nbt = saveWithoutMetadata(registries);
+		CoreRoutedPipe.removeServerOnlyData(nbt);
 		try {
 			PacketHandler.addPacketToNBT(getLPDescriptionPacket(), nbt);
 		} catch (Exception e) {

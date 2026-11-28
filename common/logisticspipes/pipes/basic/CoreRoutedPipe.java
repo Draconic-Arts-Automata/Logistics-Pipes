@@ -82,6 +82,7 @@ import logisticspipes.routing.IRouter;
 import logisticspipes.routing.ItemRoutingInformation;
 import logisticspipes.routing.ServerRouter;
 import logisticspipes.routing.order.IOrderInfoProvider;
+import logisticspipes.routing.order.LogisticsFluidOrderManager;
 import logisticspipes.routing.order.LogisticsItemOrderManager;
 import logisticspipes.routing.order.LogisticsOrderManager;
 import logisticspipes.security.PermissionException;
@@ -439,6 +440,9 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 		}
 		getRouter().update(doFullRefresh, this);
 		recheckConnections = false;
+		if (!getWorld().isClientSide()) {
+			restoreSavedOrders();
+		}
 		getOriginalUpgradeManager().securityTick();
 		super.updateEntity();
 
@@ -771,6 +775,10 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 			nbttagcompound.put("powerHandler", powerNBT);
 		}
 
+		if (orderItemManager != null) {
+			orderItemManager.writeToNBT(nbttagcompound, provider);
+		}
+
 		ListTag sendqueue = new ListTag();
 		for (Triplet<IRoutedItem, Direction, ItemSendMode> p : sendQueue) {
 			CompoundTag tagentry = new CompoundTag();
@@ -808,6 +816,24 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 		}
 	}
 
+	/**
+	 * Drops the orders from a copy of the saved data meant for a client: they point at routers only
+	 * the server knows.
+	 */
+	public static void removeServerOnlyData(CompoundTag tag) {
+		tag.remove(LogisticsItemOrderManager.SAVE_KEY);
+		tag.remove(LogisticsFluidOrderManager.SAVE_KEY);
+	}
+
+	/**
+	 * Turns the orders read back from the saved world into live ones, as the pipes they go to load.
+	 */
+	protected void restoreSavedOrders() {
+		if (orderItemManager != null) {
+			orderItemManager.restoreSavedOrders();
+		}
+	}
+
 	@Override
 	public void readFromNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider) {
 		super.readFromNBT(nbttagcompound, provider);
@@ -824,6 +850,8 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 		}
 		upgradeManager.readFromNBT(nbttagcompound.getCompound("upgradeManager"), provider);
 		powerHandler.readFromNBT(nbttagcompound.getCompound("powerHandler"));
+
+		getItemOrderManager().readFromNBT(nbttagcompound, provider);
 
 		sendQueue.clear();
 		ListTag sendqueue = nbttagcompound.getList("sendqueue", nbttagcompound.getId());
