@@ -7,7 +7,6 @@ import java.util.concurrent.TimeUnit;
 
 import com.refinedmods.refinedstorage.api.autocrafting.calculation.CancellationToken;
 import com.refinedmods.refinedstorage.api.network.autocrafting.AutocraftingNetworkComponent;
-import com.refinedmods.refinedstorage.api.network.autocrafting.AutocraftingNetworkComponent.EnsureResult;
 import com.refinedmods.refinedstorage.api.resource.ResourceKey;
 import com.refinedmods.refinedstorage.common.support.resource.ItemResource;
 
@@ -72,15 +71,23 @@ final class RSCrafter implements IExternalCrafter {
         }
     }
 
+    /**
+     * Starts a task for the whole amount, or none at all.
+     *
+     * <p>Not with {@code ensureTask}, which Refined Storage has for devices that keep a stock up: it
+     * counts what is being crafted already, for anyone, towards the amount, and settles for less when
+     * ingredients are short. The order would then wait for items nobody is making.</p>
+     */
     @Override
     public Job startCrafting(ItemIdentifier item, int amount) {
         if (amount <= 0) {
             return SettledJob.FAILED;
         }
         try {
-            EnsureResult result = autocrafting.ensureTask(keyOf(item), amount, RSNetworks.ACTOR,
-                CancellationToken.NONE);
-            return result == EnsureResult.MISSING_RESOURCES ? SettledJob.FAILED : SettledJob.ACCEPTED;
+            // Empty when ingredients are missing. No notification: that is for a player's own requests.
+            boolean started = autocrafting.startTask(keyOf(item), amount, RSNetworks.ACTOR, false,
+                CancellationToken.NONE).isPresent();
+            return started ? SettledJob.ACCEPTED : SettledJob.FAILED;
         } catch (RuntimeException e) {
             LogisticsPipes.LOG.warn("Refined Storage could not start crafting {} x{}", item, amount, e);
             return SettledJob.FAILED;

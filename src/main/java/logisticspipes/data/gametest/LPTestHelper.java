@@ -14,6 +14,8 @@ import logisticspipes.interfaces.routing.IRequestItems;
 import logisticspipes.pipes.basic.CoreRoutedPipe;
 import logisticspipes.pipes.basic.LogisticsBlockGenericPipe;
 import logisticspipes.request.RequestTree;
+import logisticspipes.routing.ServerRouter;
+import logisticspipes.utils.item.ItemIdentifier;
 import logisticspipes.utils.item.ItemIdentifierStack;
 import logisticspipes.world.level.block.LPBlocks;
 import logisticspipes.world.level.block.entity.LogisticsPowerJunctionBlockEntity;
@@ -92,6 +94,17 @@ public final class LPTestHelper {
     public static void assertPowered(CoreRoutedPipe pipe) {
         if (!pipe.canUseEnergy(1)) {
             throw failure("%s has no power yet", describe(pipe));
+        }
+    }
+
+    /**
+     * Fails until {@code pipe} has declared an interest in {@code item}. Requests only look for
+     * providers and crafters among the pipes interested in what they want, and a pipe refreshes its
+     * interests only now and then, so a pipe configured a moment ago is not found yet.
+     */
+    public static void assertInterestedIn(CoreRoutedPipe pipe, Item item) {
+        if (!ServerRouter.getRoutersInterestedIn(ItemIdentifier.get(item)).get(pipe.getRouter().getSimpleID())) {
+            throw failure("%s is not interested in %s yet", describe(pipe), item);
         }
     }
 
