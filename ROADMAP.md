@@ -43,12 +43,12 @@ Fixes and features that are not specific to our servers are offered back upstrea
 | A shared store counted once (several interfaces, storage buses between AE2 networks) | done | done |
 | Mixed chains (AE2 job -> LP crafting pipe -> ingredients from AE2 stock) | done | done |
 | Bridged: two LP networks through one AE2 network; two AE2 networks through one LP network | done | done |
-| LP -> RS crafting (provider on an RS Interface) | done, untested in game | done, untested in game |
+| LP -> RS crafting (provider on an RS Interface) | done | done |
 | An RS network counted once | done | done |
 | RS -> LP crafting | not done | not done |
 
-GameTests: `26.1` runs 132 (upstream's 119, 7 AE2 bridge, 5 Entangled link, 1 RS); `main` now has a
-GameTest setup with 8 (7 AE2 bridge, 1 baseline).
+GameTests: `26.1` runs 135 (upstream's 119, 7 AE2 bridge, 5 Entangled link, 4 RS); `main` runs 12
+(7 AE2 bridge, 4 RS, 1 baseline).
 
 Notes:
 - AE2 networks joined by a Quantum Network Bridge or ME P2P are one grid to AE2, so they behave as one network.
@@ -56,7 +56,8 @@ Notes:
 - **RS -> LP is not done.** Refined Storage only takes craftable items from devices on its network (pattern
   providers); unlike AE2 it has no way for something outside the network to offer them. It needs a pipe that
   joins the RS network as an RS device. No pack uses RS yet.
-- LP -> RS crafting has no GameTest: an RS pattern cannot be made in a test without a player.
+- An order LP hands to RS is a task of its own for the whole amount, or is refused: orders for the same
+  item do not share a task, and none is started in part.
 
 ## 2. Linked networks (remote systems)
 
