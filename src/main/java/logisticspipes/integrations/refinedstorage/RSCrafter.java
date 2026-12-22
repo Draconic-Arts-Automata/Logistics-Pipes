@@ -3,14 +3,18 @@ package logisticspipes.integrations.refinedstorage;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import com.refinedmods.refinedstorage.api.autocrafting.calculation.CancellationToken;
+import com.refinedmods.refinedstorage.api.autocrafting.task.TaskId;
 import com.refinedmods.refinedstorage.api.network.autocrafting.AutocraftingNetworkComponent;
 import com.refinedmods.refinedstorage.api.resource.ResourceKey;
 import com.refinedmods.refinedstorage.common.support.resource.ItemResource;
 
 import logisticspipes.LogisticsPipes;
+import logisticspipes.inventory.FollowedJob;
 import logisticspipes.inventory.IExternalCrafter;
 import logisticspipes.utils.item.ItemIdentifier;
 
@@ -31,9 +35,15 @@ final class RSCrafter implements IExternalCrafter {
     private static final long ANSWER_MILLIS = 250;
 
     private final AutocraftingNetworkComponent autocrafting;
+    /**
+     * Finds the autocrafting behind the same Interface again, null while there is none: a network is
+     * replaced by another whenever it is split or joined, and a task outlives that.
+     */
+    private final Supplier<AutocraftingNetworkComponent> current;
 
-    RSCrafter(AutocraftingNetworkComponent autocrafting) {
+    RSCrafter(AutocraftingNetworkComponent autocrafting, Supplier<AutocraftingNetworkComponent> current) {
         this.autocrafting = autocrafting;
+        this.current = current;
     }
 
     private static ResourceKey keyOf(ItemIdentifier item) {
@@ -85,12 +95,51 @@ final class RSCrafter implements IExternalCrafter {
         }
         try {
             // Empty when ingredients are missing. No notification: that is for a player's own requests.
-            boolean started = autocrafting.startTask(keyOf(item), amount, RSNetworks.ACTOR, false,
-                CancellationToken.NONE).isPresent();
-            return started ? SettledJob.ACCEPTED : SettledJob.FAILED;
+            var started = autocrafting.startTask(keyOf(item), amount, RSNetworks.ACTOR, false,
+                CancellationToken.NONE);
+            return started.isPresent() ? new TaskJob(started.get(), current) : SettledJob.FAILED;
         } catch (RuntimeException e) {
             LogisticsPipes.LOG.warn("Refined Storage could not start crafting {} x{}", item, amount, e);
             return SettledJob.FAILED;
+        }
+    }
+
+    /**
+     * Refined Storage saves its tasks, id and all, with the Autocrafter that runs them.
+     */
+    @Override
+    public Job resumeCrafting(ItemIdentifier item, String reference) {
+        try {
+            return new TaskJob(new TaskId(UUID.fromString(reference)), current);
+        } catch (IllegalArgumentException e) {
+            return SettledJob.ACCEPTED;
+        }
+    }
+
+    /**
+     * A task of the network. It is gone from the network's list once it is done, and once it is
+     * cancelled and has put its ingredients back.
+     */
+    private static final class TaskJob extends FollowedJob {
+
+        private final TaskId id;
+        private final Supplier<AutocraftingNetworkComponent> current;
+
+        private TaskJob(TaskId id, Supplier<AutocraftingNetworkComponent> current) {
+            this.id = id;
+            this.current = current;
+        }
+
+        @Override
+        protected boolean isRunning() {
+            AutocraftingNetworkComponent autocrafting = current.get();
+            return autocrafting == null
+                || autocrafting.getStatuses().stream().anyMatch(status -> status.info().id().equals(id));
+        }
+
+        @Override
+        public String reference() {
+            return id.id().toString();
         }
     }
 }

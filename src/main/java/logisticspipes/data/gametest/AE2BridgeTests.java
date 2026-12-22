@@ -1,5 +1,6 @@
 package logisticspipes.data.gametest;
 
+import java.util.List;
 import java.util.concurrent.Future;
 
 import net.minecraft.core.BlockPos;
@@ -9,18 +10,23 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import appeng.api.config.Actionable;
+import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.CalculationStrategy;
+import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.parts.PartHelper;
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.GenericStack;
 import appeng.api.util.AEColor;
+import appeng.blockentity.crafting.PatternProviderBlockEntity;
 import appeng.blockentity.storage.DriveBlockEntity;
 import appeng.core.definitions.AEBlocks;
 import appeng.core.definitions.AEItems;
@@ -46,12 +52,18 @@ import logisticspipes.world.level.block.entity.LogisticsCraftingTableBlockEntity
  *
  * <p>This class touches AE2, so it carries no {@code @GameTestHolder}, which would have NeoForge load
  * it whether AE2 is there or not: {@link LPGameTests} registers it only when AE2 is loaded. The same
- * seven scenarios as the 26.1 line's {@code AE2BridgeTests}.</p>
+ * scenarios as the 26.1 line's {@code AE2BridgeTests}.</p>
  */
 @PrefixGameTestTemplate(false)
 public final class AE2BridgeTests {
 
     private static final int TIMEOUT = 1200;
+
+    /** The Interface and the provider pipe of the network {@link #placeGoldNetwork} builds. */
+    private static final BlockPos GOLD_INTERFACE = new BlockPos(2, 1, 2);
+    private static final BlockPos GOLD_PROVIDER = new BlockPos(2, 1, 1);
+    /** Ticks after which a provider would have given up on an order it took for abandoned. */
+    private static final int LONGER_THAN_PATIENCE = 160;
 
     private AE2BridgeTests() {
     }
@@ -307,7 +319,150 @@ public final class AE2BridgeTests {
             .thenSucceed();
     }
 
+    /**
+     * An order waits for its AE2 job as long as that runs, however slowly, and is given up once the job
+     * is cancelled: nobody will make the gold any more.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void cancelledJob(GameTestHelper helper) {
+        GoldNetwork network = placeGoldNetwork(helper);
+
+        helper.startSequence()
+            .thenWaitUntil(() -> assertGridReady(helper, GOLD_INTERFACE))
+            .thenExecute(() -> insert(helper, GOLD_INTERFACE, Items.IRON_INGOT, 16))
+            .thenWaitUntil(() -> assertGoldReady(helper, network))
+            .thenExecute(() -> requestGold(helper, network, 8))
+            .thenIdle(LONGER_THAN_PATIENCE)
+            .thenExecute(() -> {
+                assertCraftingOrders(helper, 1);
+                busyCpus(helper).getFirst().cancelJob();
+            })
+            .thenWaitUntil(() -> assertCraftingOrders(helper, 0))
+            .thenExecute(() -> LPTestHelper.assertCount(network.target(), Items.GOLD_INGOT, 0, "Requester"))
+            .thenSucceed();
+    }
+
+    /**
+     * An order finds its AE2 job back after a reload, waits for it, and is delivered when it is done.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void jobKeptOverReload(GameTestHelper helper) {
+        GoldNetwork network = placeGoldNetwork(helper);
+
+        helper.startSequence()
+            .thenWaitUntil(() -> assertGridReady(helper, GOLD_INTERFACE))
+            .thenExecute(() -> insert(helper, GOLD_INTERFACE, Items.IRON_INGOT, 16))
+            .thenWaitUntil(() -> assertGoldReady(helper, network))
+            .thenExecute(() -> {
+                requestGold(helper, network, 8);
+                LPTestHelper.reload(helper, GOLD_PROVIDER);
+            })
+            .thenWaitUntil(() -> assertCraftingOrders(helper, 1))
+            .thenIdle(LONGER_THAN_PATIENCE)
+            .thenExecute(() -> {
+                assertCraftingOrders(helper, 1);
+                // What a machine behind the pattern provider would hand back.
+                insert(helper, GOLD_INTERFACE, Items.GOLD_INGOT, 8);
+            })
+            .thenWaitUntil(() -> LPTestHelper.assertCount(network.target(), Items.GOLD_INGOT, 8, "Requester"))
+            .thenWaitUntil(() -> assertCraftingOrders(helper, 0))
+            .thenSucceed();
+    }
+
+    /**
+     * Two like orders, read back from the saved world, each keep to a job of their own: when one job is
+     * cancelled one order is given up, and the other is still delivered.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void oneOfTwoCancelled(GameTestHelper helper) {
+        GoldNetwork network = placeGoldNetwork(helper);
+
+        helper.startSequence()
+            .thenWaitUntil(() -> assertGridReady(helper, GOLD_INTERFACE))
+            .thenExecute(() -> insert(helper, GOLD_INTERFACE, Items.IRON_INGOT, 16))
+            .thenWaitUntil(() -> assertGoldReady(helper, network))
+            .thenExecute(() -> {
+                requestGold(helper, network, 4);
+                requestGold(helper, network, 4);
+                helper.assertValueEqual(busyCpus(helper).size(), 2, "AE2 jobs");
+                LPTestHelper.reload(helper, GOLD_PROVIDER);
+            })
+            .thenWaitUntil(() -> assertCraftingOrders(helper, 2))
+            .thenIdle(40)
+            .thenExecute(() -> busyCpus(helper).getFirst().cancelJob())
+            .thenWaitUntil(() -> assertCraftingOrders(helper, 1))
+            .thenIdle(LONGER_THAN_PATIENCE)
+            .thenExecute(() -> {
+                assertCraftingOrders(helper, 1);
+                insert(helper, GOLD_INTERFACE, Items.GOLD_INGOT, 4);
+            })
+            .thenWaitUntil(() -> LPTestHelper.assertCount(network.target(), Items.GOLD_INGOT, 4, "Requester"))
+            .thenWaitUntil(() -> assertCraftingOrders(helper, 0))
+            .thenSucceed();
+    }
+
     /* AE2 helpers */
+
+    /**
+     * A request pipe with {@code target} next to it, and a provider pipe on an AE2 network that can make
+     * gold.
+     */
+    private record GoldNetwork(PipeItemsProviderLogistics provider, PipeItemsRequestLogistics requester,
+        BarrelBlockEntity target) {
+    }
+
+    /**
+     * An AE2 network with two crafting CPUs and a pattern that turns iron into gold in a machine that
+     * never finishes, a barrel, and a Logistics Pipes network taking from it.
+     */
+    private static GoldNetwork placeGoldNetwork(GameTestHelper helper) {
+        LPTestHelper.placePowerJunction(helper, new BlockPos(0, 1, 1));
+        LPTestHelper.placePipe(helper, new BlockPos(1, 1, 1), new PipeItemsBasicLogistics(LPItems.PIPE_BASIC.get()));
+        var provider = LPTestHelper.placePipe(helper, GOLD_PROVIDER,
+            new PipeItemsProviderLogistics(LPItems.PIPE_PROVIDER.get()));
+        var requester = LPTestHelper.placePipe(helper, new BlockPos(3, 1, 1),
+            new PipeItemsRequestLogistics(LPItems.PIPE_REQUEST.get()));
+        var target = LPTestHelper.placeBarrel(helper, new BlockPos(3, 1, 0));
+        BlockPos energyCell = new BlockPos(2, 1, 3);
+        placeMeNetwork(helper, GOLD_INTERFACE, energyCell, energyCell.west());
+        helper.setBlock(energyCell.east(), AEBlocks.CRAFTING_STORAGE_1K.block());
+        BlockPos patterns = energyCell.south();
+        LPTestHelper.placeBarrel(helper, patterns.south());
+        helper.setBlock(patterns, AEBlocks.PATTERN_PROVIDER.block());
+        LPTestHelper.blockEntity(helper, patterns, PatternProviderBlockEntity.class).getLogic().getPatternInv()
+            .setItemDirect(0, PatternDetailsHelper.encodeProcessingPattern(
+                List.of(new GenericStack(key(Items.IRON_INGOT), 1)),
+                List.of(new GenericStack(key(Items.GOLD_INGOT), 1))));
+        return new GoldNetwork(provider, requester, target);
+    }
+
+    private static void assertGoldReady(GameTestHelper helper, GoldNetwork network) {
+        assertCraftable(helper, GOLD_INTERFACE, Items.GOLD_INGOT, true);
+        helper.assertValueEqual(grid(GOLD_INTERFACE, helper).getCraftingService().getCpus().size(), 2,
+            "crafting CPUs");
+        LPTestHelper.assertRouted(network.requester(), network.provider());
+        LPTestHelper.assertPowered(network.requester());
+        LPTestHelper.assertPowered(network.provider());
+        LPTestHelper.assertInterestedIn(network.provider(), Items.GOLD_INGOT);
+    }
+
+    private static void requestGold(GameTestHelper helper, GoldNetwork network, int amount) {
+        helper.assertTrue(LPTestHelper.request(network.requester(), new ItemStack(Items.GOLD_INGOT, amount)),
+            "The request for " + amount + " gold should have been accepted");
+    }
+
+    private static List<ICraftingCPU> busyCpus(GameTestHelper helper) {
+        return grid(GOLD_INTERFACE, helper).getCraftingService().getCpus().stream().filter(ICraftingCPU::isBusy)
+            .toList();
+    }
+
+    /**
+     * Fails unless the provider pipe has {@code expected} orders waiting on AE2's autocrafting.
+     */
+    private static void assertCraftingOrders(GameTestHelper helper, int expected) {
+        helper.assertValueEqual(LPTestHelper.craftingOrders(helper, GOLD_PROVIDER), expected,
+            "crafting orders of the provider");
+    }
 
     /**
      * A small AE2 network: the interface, a creative energy cell next to it, a drive with a 1k item cell

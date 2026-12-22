@@ -8,8 +8,10 @@ import java.util.Map;
 import java.util.Set;
 import javax.annotation.Nullable;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import com.refinedmods.refinedstorage.api.core.Action;
@@ -58,16 +60,22 @@ public class RSInterfaceInventoryHandler extends SpecialInventoryHandler impleme
      */
     @Nullable
     private final Network network;
+    /**
+     * The network's autocrafting; null on the factory, and when it has none.
+     */
+    @Nullable
+    private final IExternalCrafter crafter;
 
     public RSInterfaceInventoryHandler() {
-        this(null, 0, null);
+        this(null, 0, null, null);
     }
 
     private RSInterfaceInventoryHandler(@Nullable StorageNetworkComponent storage, int reservePerType,
-        @Nullable Network network) {
+        @Nullable Network network, @Nullable IExternalCrafter crafter) {
         this.storage = storage;
         this.reservePerType = reservePerType;
         this.network = network;
+        this.crafter = crafter;
     }
 
     @Nullable
@@ -82,11 +90,7 @@ public class RSInterfaceInventoryHandler extends SpecialInventoryHandler impleme
     @Nullable
     @Override
     public IExternalCrafter getExternalCrafter() {
-        if (network == null) {
-            return null;
-        }
-        AutocraftingNetworkComponent autocrafting = network.getComponent(AutocraftingNetworkComponent.class);
-        return autocrafting == null ? null : new RSCrafter(autocrafting);
+        return crafter;
     }
 
     /* Factory */
@@ -110,7 +114,18 @@ public class RSInterfaceInventoryHandler extends SpecialInventoryHandler impleme
             return null;
         }
         int reserve = mode.getHideOnePerStack() || mode.getHideOnePerType() ? 1 : 0;
-        return new RSInterfaceInventoryHandler(found, reserve, network);
+        return new RSInterfaceInventoryHandler(found, reserve, network, crafter(tile, direction, network));
+    }
+
+    @Nullable
+    private static IExternalCrafter crafter(BlockEntity blockEntity, @Nullable Direction direction, Network network) {
+        AutocraftingNetworkComponent autocrafting = network.getComponent(AutocraftingNetworkComponent.class);
+        Level level = blockEntity.getLevel();
+        if (autocrafting == null || level == null) {
+            return null;
+        }
+        BlockPos pos = blockEntity.getBlockPos();
+        return new RSCrafter(autocrafting, () -> RSNetworks.findAutocrafting(level, pos, direction));
     }
 
     /* Queries */
