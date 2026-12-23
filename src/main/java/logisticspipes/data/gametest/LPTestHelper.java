@@ -15,9 +15,11 @@ import logisticspipes.pipes.basic.CoreRoutedPipe;
 import logisticspipes.pipes.basic.LogisticsBlockGenericPipe;
 import logisticspipes.request.RequestTree;
 import logisticspipes.routing.ServerRouter;
+import logisticspipes.routing.order.IOrderInfoProvider.ResourceType;
 import logisticspipes.utils.item.ItemIdentifier;
 import logisticspipes.utils.item.ItemIdentifierStack;
 import logisticspipes.world.level.block.LPBlocks;
+import logisticspipes.pipes.basic.LogisticsTileGenericPipe;
 import logisticspipes.world.level.block.entity.LogisticsPowerJunctionBlockEntity;
 
 /**
@@ -143,5 +145,44 @@ public final class LPTestHelper {
 
     private static String describe(CoreRoutedPipe pipe) {
         return pipe.getClass().getSimpleName() + " at " + pipe.getPos();
+    }
+
+    /**
+     * Puts a fresh block entity in place of the one at {@code pos}, loaded from what the old one
+     * saved, the way a chunk going out of view and coming back would.
+     */
+    public static void reload(GameTestHelper helper, BlockPos pos) {
+        var level = helper.getLevel();
+        var absolute = helper.absolutePos(pos);
+        var registries = level.registryAccess();
+        var old = blockEntity(helper, pos, BlockEntity.class);
+        var saved = old.saveWithFullMetadata(registries);
+        old.onChunkUnloaded();
+        level.removeBlockEntity(absolute);
+        var fresh = BlockEntity.loadStatic(absolute, level.getBlockState(absolute), saved, registries);
+        if (fresh == null) {
+            throw failure("Could not load the block entity at %s back", pos);
+        }
+        level.setBlockEntity(fresh);
+    }
+
+    /**
+     * How many orders the pipe at {@code pos} has waiting for something to be crafted.
+     */
+    public static int craftingOrders(GameTestHelper helper, BlockPos pos) {
+        int count = 0;
+        for (var order : pipeAt(helper, pos).getItemOrderManager()) {
+            if (order.getType() == ResourceType.CRAFTING) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static CoreRoutedPipe pipeAt(GameTestHelper helper, BlockPos pos) {
+        if (blockEntity(helper, pos, LogisticsTileGenericPipe.class).pipe instanceof CoreRoutedPipe pipe) {
+            return pipe;
+        }
+        throw failure("No routed pipe at %s", pos);
     }
 }

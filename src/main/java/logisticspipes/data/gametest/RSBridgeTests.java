@@ -55,6 +55,8 @@ public final class RSBridgeTests {
 
     /** The Interface of the network {@link #placePlanksNetwork} builds. */
     private static final BlockPos RS_INTERFACE = new BlockPos(2, 1, 2);
+    /** The provider pipe facing it. */
+    private static final BlockPos PROVIDER = new BlockPos(2, 1, 1);
 
     private RSBridgeTests() {
     }
@@ -175,7 +177,61 @@ public final class RSBridgeTests {
             .thenSucceed();
     }
 
+    /**
+     * A task cancelled in Refined Storage takes the order down with it: nobody will make the planks, so
+     * the order must not wait for them.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void cancelledTask(GameTestHelper helper) {
+        PlanksNetwork network = placePlanksNetwork(helper, 4);
+
+        helper.startSequence()
+            .thenWaitUntil(() -> assertReady(helper, network, 4))
+            .thenExecute(() -> {
+                helper.assertTrue(LPTestHelper.request(network.requester(), new ItemStack(Items.OAK_PLANKS, 8)),
+                    "The request for 8 planks should have been accepted");
+                assertCraftingOrders(helper, 1);
+                autocrafting(helper).cancelAll();
+            })
+            .thenWaitUntil(() -> assertCraftingOrders(helper, 0))
+            .thenExecute(() -> {
+                LPTestHelper.assertCount(network.stock(), Items.OAK_LOG, 4, "RS storage");
+                LPTestHelper.assertCount(network.target(), Items.OAK_PLANKS, 0, "Requester");
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * The same for an order read back from the saved world, whose task was cancelled before the
+     * provider took the order up again.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void cancelledAfterReload(GameTestHelper helper) {
+        PlanksNetwork network = placePlanksNetwork(helper, 4);
+
+        helper.startSequence()
+            .thenWaitUntil(() -> assertReady(helper, network, 4))
+            .thenExecute(() -> {
+                helper.assertTrue(LPTestHelper.request(network.requester(), new ItemStack(Items.OAK_PLANKS, 8)),
+                    "The request for 8 planks should have been accepted");
+                LPTestHelper.reload(helper, PROVIDER);
+                autocrafting(helper).cancelAll();
+            })
+            .thenWaitUntil(() -> assertCraftingOrders(helper, 1))
+            .thenWaitUntil(() -> assertCraftingOrders(helper, 0))
+            .thenExecute(() -> LPTestHelper.assertCount(network.target(), Items.OAK_PLANKS, 0, "Requester"))
+            .thenSucceed();
+    }
+
     /* Refined Storage helpers */
+
+    /**
+     * Fails unless the provider pipe has {@code expected} orders waiting on the network's autocrafting.
+     */
+    private static void assertCraftingOrders(GameTestHelper helper, int expected) {
+        helper.assertValueEqual(LPTestHelper.craftingOrders(helper, PROVIDER), expected,
+            "crafting orders of the provider");
+    }
 
     /**
      * A request pipe with {@code target} next to it, and a provider pipe on a Refined Storage network

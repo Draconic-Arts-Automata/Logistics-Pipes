@@ -90,7 +90,7 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 	public ExternalCraftingOrder addExternalCraftingOrder(ItemIdentifierStack stack, IRequestItems requester,
 			IAdditionalTargetInformation info, int ownerSlot, IExternalCrafter.Job job) {
 		ExternalCraftingOrder order =
-				new ExternalCraftingOrder(new DictResource(stack, null), requester, info, ownerSlot, job, false);
+				new ExternalCraftingOrder(new DictResource(stack, null), requester, info, ownerSlot, job, false, null);
 		orders.addLast(order);
 		listen();
 		return order;
@@ -189,7 +189,7 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 			order = new LogisticsItemOrderExtra(resource, null, ResourceType.EXTRA, null);
 		} else if (saved.externalOwner().isPresent()) {
 			order = new ExternalCraftingOrder(resource, destination, info, saved.externalOwner().get(), null,
-					saved.accepted());
+					saved.accepted(), saved.reference().orElse(null));
 		} else {
 			order = new LogisticsItemOrder(resource, destination, saved.type(), info);
 		}
@@ -204,9 +204,11 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 	 * @param externalOwner for an order handed to an autocrafting system, the slot of the provider
 	 *                      module it belongs to
 	 * @param accepted      whether that system had taken it on
+	 * @param reference     what that system needs to find it again
 	 */
 	private record SavedItemOrder(ItemIdentifier item, int amount, int fuzzyFlags, ResourceType type,
-			SavedOrders.Target target, Optional<Integer> externalOwner, boolean accepted) {
+			SavedOrders.Target target, Optional<Integer> externalOwner, boolean accepted,
+			Optional<String> reference) {
 
 		static final Codec<SavedItemOrder> CODEC = RecordCodecBuilder.create(instance -> instance.group(
 				ItemStack.CODEC.xmap(ItemIdentifier::get, item -> item.makeNormalStack(1))
@@ -217,7 +219,8 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 						.fieldOf("type").forGetter(SavedItemOrder::type),
 				SavedOrders.Target.CODEC.fieldOf("target").forGetter(SavedItemOrder::target),
 				Codec.INT.optionalFieldOf("externalOwner").forGetter(SavedItemOrder::externalOwner),
-				Codec.BOOL.optionalFieldOf("accepted", false).forGetter(SavedItemOrder::accepted)
+				Codec.BOOL.optionalFieldOf("accepted", false).forGetter(SavedItemOrder::accepted),
+				Codec.STRING.optionalFieldOf("reference").forGetter(SavedItemOrder::reference)
 		).apply(instance, SavedItemOrder::new));
 
 		/**
@@ -234,16 +237,19 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 			}
 			Optional<Integer> externalOwner = Optional.empty();
 			boolean accepted = false;
+			Optional<String> reference = Optional.empty();
 			if (order instanceof ExternalCraftingOrder external) {
 				if (external.hasFailed()) {
 					return null;
 				}
 				externalOwner = Optional.of(external.getOwnerSlot());
 				accepted = external.isAccepted();
+				reference = Optional.ofNullable(external.getReference());
 			}
 			long[] flags = order.getResource().getBitSet().toLongArray();
 			return new SavedItemOrder(order.getResource().getItem(), order.getAmount(),
-					flags.length == 0 ? 0 : (int) flags[0], order.getType(), target, externalOwner, accepted);
+					flags.length == 0 ? 0 : (int) flags[0], order.getType(), target, externalOwner, accepted,
+					reference);
 		}
 	}
 }

@@ -41,9 +41,9 @@ import logisticspipes.utils.item.ItemIdentifier;
  *
  * <p>Jobs are submitted the way a player's request from a terminal is, with no requesting machine:
  * the network puts the result in its storage, where the provider facing the interface picks it up.
- * That spares Logistics Pipes from joining the grid, at the price of not hearing when a job is
- * cancelled from a terminal. AE2 saves the job with the world, so a request survives a reload as
- * long as the provider remembers the order it belongs to.</p>
+ * That spares Logistics Pipes from joining the grid, at the price of not hearing when a job is done or
+ * cancelled from a terminal: {@link AEJobs} looks that up. AE2 saves the job with the world, so a
+ * request survives a reload as long as the provider remembers the order it belongs to.</p>
  */
 public final class AECrafter implements IExternalCrafter {
 
@@ -185,7 +185,7 @@ public final class AECrafter implements IExternalCrafter {
         }
         ICraftingPlan plan = calculateNow(key, amount, CalculationStrategy.REPORT_MISSING_ITEMS);
         if (plan != null) {
-            return submit(plan) ? SettledJob.ACCEPTED : SettledJob.FAILED;
+            return submit(plan);
         }
         Future<ICraftingPlan> later = crafting.beginCraftingCalculation(level, () -> source, key, amount,
             CalculationStrategy.REPORT_MISSING_ITEMS);
@@ -210,13 +210,27 @@ public final class AECrafter implements IExternalCrafter {
         }
     }
 
-    private boolean submit(ICraftingPlan plan) {
+    /**
+     * AE2 saves its jobs with the crafting CPUs that run them.
+     */
+    @Override
+    public Job resumeCrafting(ItemIdentifier item, String reference) {
+        AEItemKey key = AEItemKey.of(item.makeNormalStack(1));
+        Job job = key == null ? null : AEJobs.resume(key, reference, level, interfacePos, side);
+        return job == null ? SettledJob.ACCEPTED : job;
+    }
+
+    private Job submit(ICraftingPlan plan) {
         // A simulation is what AE2 hands back when something is missing: it cannot be started.
         if (plan.simulation() || reliesOnUs(plan)) {
-            return false;
+            return SettledJob.FAILED;
         }
         ICraftingSubmitResult submitted = crafting.submitJob(plan, null, null, false, source);
-        return submitted.successful();
+        if (!submitted.successful()) {
+            return SettledJob.FAILED;
+        }
+        Job job = AEJobs.follow(plan, grid, level, interfacePos, side);
+        return job == null ? SettledJob.ACCEPTED : job;
     }
 
     /**
@@ -239,7 +253,11 @@ public final class AECrafter implements IExternalCrafter {
     private final class PendingJob implements Job {
 
         private final Future<ICraftingPlan> plan;
-        private State state = State.PENDING;
+        /**
+         * What became of it once the calculation was done; null until then.
+         */
+        @Nullable
+        private Job outcome;
 
         private PendingJob(Future<ICraftingPlan> plan) {
             this.plan = plan;
@@ -247,12 +265,15 @@ public final class AECrafter implements IExternalCrafter {
 
         @Override
         public State poll() {
-            if (state != State.PENDING || !plan.isDone()) {
-                return state;
+            if (outcome != null) {
+                return outcome.poll();
+            }
+            if (!plan.isDone()) {
+                return State.PENDING;
             }
             ICraftingPlan result = getPlan();
-            state = result != null && submit(result) ? State.ACCEPTED : State.FAILED;
-            return state;
+            outcome = result == null ? SettledJob.FAILED : submit(result);
+            return outcome.state();
         }
 
         @Nullable
@@ -269,15 +290,21 @@ public final class AECrafter implements IExternalCrafter {
 
         @Override
         public State state() {
-            return state;
+            return outcome == null ? State.PENDING : outcome.state();
         }
 
         @Override
         public void cancel() {
-            if (state == State.PENDING) {
+            if (outcome == null) {
                 plan.cancel(true);
-                state = State.FAILED;
+                outcome = SettledJob.FAILED;
             }
+        }
+
+        @Nullable
+        @Override
+        public String reference() {
+            return outcome == null ? null : outcome.reference();
         }
     }
 }

@@ -103,6 +103,12 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 	 */
 	private static final int RESTART_PATIENCE_TICKS = SharedConstants.TICKS_PER_MINUTE;
 
+	/**
+	 * How long a crafting order whose request is no longer being made waits for something to send before
+	 * it fails: a moment, for a network that is just being put together again.
+	 */
+	private static final int ENDED_PATIENCE_TICKS = 5 * SharedConstants.TICKS_PER_SECOND;
+
 	public final ArrayList<ItemIdentifierStack> displayList = new ArrayList<>();
 	public final ItemIdentifierInventoryProperty filterInventory = new ItemIdentifierInventoryProperty(
 			new ItemIdentifierInventory(9, "Items to provide (or empty for all)", 1), "filterInv");
@@ -250,7 +256,13 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 				continue;
 			}
 			ItemIdentifier item = order.getResource().getItem();
-			if (state == IExternalCrafter.State.PENDING || availableForCrafting(orderManager, item) <= 0) {
+			boolean nothingToSend = state == IExternalCrafter.State.PENDING
+				|| availableForCrafting(orderManager, item) <= 0;
+			if (hasRunDry((ExternalCraftingOrder) order, state, nothingToSend)) {
+				orderManager.sendFailed();
+				continue;
+			}
+			if (nothingToSend) {
 				// Not made yet: look at the next order, and stop once every one has been looked at.
 				if (firstDeferred == null) {
 					firstDeferred = order;
@@ -269,13 +281,27 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 		}
 	}
 
+	/**
+	 * Whether nothing more will come for an order: the system is no longer making it, because it was
+	 * cancelled there or because someone else took the result, and there has been nothing to send for a
+	 * while.
+	 */
+	private boolean hasRunDry(ExternalCraftingOrder order, IExternalCrafter.State state, boolean nothingToSend) {
+		Level level = getWorld();
+		if (state != IExternalCrafter.State.ENDED || !nothingToSend || level == null) {
+			order.clearEnded();
+			return false;
+		}
+		return order.markEnded(level.getGameTime()) >= ENDED_PATIENCE_TICKS;
+	}
+
 	private boolean isOwn(LogisticsItemOrder order) {
 		return order instanceof ExternalCraftingOrder external && external.getOwnerSlot() == getPositionInt();
 	}
 
 	/**
 	 * The request behind one of this provider's crafting orders. An order read back from the saved
-	 * world has none yet: when the system had taken it on, it is still making it, since the system
+	 * world has none yet: when the system had taken it on, it is looked up there, since the system
 	 * saves its jobs too; otherwise it is handed to the system again once that is ready, or failed
 	 * when it does not come back.
 	 *
@@ -288,7 +314,21 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 			return job;
 		}
 		if (order.isAccepted()) {
-			job = IExternalCrafter.SettledJob.ACCEPTED;
+			String reference = order.getReference();
+			if (reference == null) {
+				job = IExternalCrafter.SettledJob.ACCEPTED;
+			} else {
+				ItemIdentifier item = order.getResource().getItem();
+				IExternalCrafter crafter = findCrafterFor(item);
+				if (crafter == null) {
+					// Its pattern may be gone since, and the system still be making this one.
+					crafter = externalCrafters().findFirst().orElse(null);
+				}
+				if (crafter == null) {
+					return null;
+				}
+				job = crafter.resumeCrafting(item, reference);
+			}
 		} else {
 			ItemIdentifier item = order.getResource().getItem();
 			IExternalCrafter crafter = findCrafterFor(item);

@@ -3,6 +3,8 @@ package logisticspipes.inventory;
 import java.util.Map;
 import java.util.Set;
 
+import javax.annotation.Nullable;
+
 import logisticspipes.utils.item.ItemIdentifier;
 
 /**
@@ -30,6 +32,13 @@ public interface IExternalCrafter {
      * the returned job has to be polled.
      */
     Job startCrafting(ItemIdentifier item, int amount);
+
+    /**
+     * Takes a request up again that the system had taken on before the world was saved.
+     *
+     * @param reference what {@link Job#reference} said of it
+     */
+    Job resumeCrafting(ItemIdentifier item, String reference);
 
     /**
      * The outcome of {@link #calculate}.
@@ -67,11 +76,20 @@ public interface IExternalCrafter {
          * Withdraws the request if the system has not taken it on yet.
          */
         void cancel();
+
+        /**
+         * What {@link #resumeCrafting} needs to find the request again after a reload, or null when
+         * it cannot be followed.
+         */
+        @Nullable
+        default String reference() {
+            return null;
+        }
     }
 
     /**
-     * A request whose outcome is already settled, such as one the system took on before the world
-     * was saved: it keeps its job across the reload, so there is nothing left to follow.
+     * A request whose outcome is already settled: turned down, or taken on by a system that gives no
+     * way to follow it.
      */
     enum SettledJob implements Job {
         ACCEPTED(State.ACCEPTED),
@@ -107,6 +125,11 @@ public interface IExternalCrafter {
          * The system took the request on; the result will show up in the inventory.
          */
         ACCEPTED,
+        /**
+         * The system is no longer making it: it is done, or was cancelled, and the system does not
+         * always say which. What was made is in the inventory, and nothing more will come.
+         */
+        ENDED,
         /**
          * The system cannot make it, for instance because ingredients are missing.
          */

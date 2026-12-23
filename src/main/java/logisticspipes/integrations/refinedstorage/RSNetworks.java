@@ -2,11 +2,13 @@ package logisticspipes.integrations.refinedstorage;
 
 import javax.annotation.Nullable;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import com.refinedmods.refinedstorage.api.network.Network;
+import com.refinedmods.refinedstorage.api.network.autocrafting.AutocraftingNetworkComponent;
 import com.refinedmods.refinedstorage.api.network.node.NetworkNode;
 import com.refinedmods.refinedstorage.api.network.node.container.NetworkNodeContainer;
 import com.refinedmods.refinedstorage.api.network.storage.StorageNetworkComponent;
@@ -70,6 +72,17 @@ public final class RSNetworks {
             }
         }
         return null;
+    }
+
+    /**
+     * The autocrafting of the network behind the Interface at {@code pos}, or null while there is none
+     * to talk to.
+     */
+    @Nullable
+    static AutocraftingNetworkComponent findAutocrafting(Level level, BlockPos pos, @Nullable Direction dir) {
+        BlockEntity blockEntity = level.isLoaded(pos) ? level.getBlockEntity(pos) : null;
+        Network network = blockEntity == null ? null : findNetwork(blockEntity, dir);
+        return network == null ? null : network.getComponent(AutocraftingNetworkComponent.class);
     }
 
     @Nullable

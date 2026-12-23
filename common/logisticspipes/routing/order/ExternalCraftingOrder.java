@@ -33,21 +33,34 @@ public class ExternalCraftingOrder extends LogisticsItemOrder {
 	 * Whether the system had taken the request on before the world was saved.
 	 */
 	private final boolean acceptedBeforeSave;
+	/**
+	 * What the system needs to find the request again, as saved with the world.
+	 */
+	@Nullable
+	private final String savedReference;
+	/**
+	 * The game time at which the request was first found ended with nothing to send, or -1.
+	 */
+	private long endedAt = -1;
 
 	public ExternalCraftingOrder(DictResource item, IRequestItems destination,
 			@Nullable IAdditionalTargetInformation info, int ownerSlot, @Nullable IExternalCrafter.Job job,
-			boolean acceptedBeforeSave) {
+			boolean acceptedBeforeSave, @Nullable String savedReference) {
 		super(item, destination, ResourceType.CRAFTING, info);
 		this.ownerSlot = ownerSlot;
 		this.job = job;
 		this.acceptedBeforeSave = acceptedBeforeSave;
+		this.savedReference = savedReference;
 	}
 
 	/**
-	 * Whether the system has taken the request on, and is now making it.
+	 * Whether the system has taken the request on, be it still making it or not.
 	 */
 	public boolean isAccepted() {
-		return job == null ? acceptedBeforeSave : job.state() == IExternalCrafter.State.ACCEPTED;
+		if (job == null) {
+			return acceptedBeforeSave;
+		}
+		return job.state() == IExternalCrafter.State.ACCEPTED || job.state() == IExternalCrafter.State.ENDED;
 	}
 
 	/**
@@ -55,5 +68,28 @@ public class ExternalCraftingOrder extends LogisticsItemOrder {
 	 */
 	public boolean hasFailed() {
 		return job != null && job.state() == IExternalCrafter.State.FAILED;
+	}
+
+	/**
+	 * What the system needs to find the request again after a reload, or null when it cannot.
+	 */
+	@Nullable
+	public String getReference() {
+		return job == null ? savedReference : job.reference();
+	}
+
+	/**
+	 * Notes that the request has ended and left nothing to send, and says for how many ticks that has
+	 * been so.
+	 */
+	public long markEnded(long gameTime) {
+		if (endedAt < 0) {
+			endedAt = gameTime;
+		}
+		return gameTime - endedAt;
+	}
+
+	public void clearEnded() {
+		endedAt = -1;
 	}
 }
