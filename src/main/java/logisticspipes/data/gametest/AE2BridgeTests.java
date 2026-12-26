@@ -2,6 +2,7 @@ package logisticspipes.data.gametest;
 
 import java.util.List;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -12,6 +13,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.material.Fluids;
 
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -23,6 +25,7 @@ import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.parts.PartHelper;
+import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.util.AEColor;
@@ -34,11 +37,17 @@ import appeng.core.definitions.AEParts;
 
 import logisticspipes.LPConstants;
 import logisticspipes.integrations.ae2.AE2Networks;
+import logisticspipes.pipes.PipeFluidProvider;
+import logisticspipes.pipes.PipeFluidRequestLogistics;
 import logisticspipes.pipes.PipeItemsBasicLogistics;
 import logisticspipes.pipes.PipeItemsCraftingLogistics;
 import logisticspipes.pipes.PipeItemsProviderLogistics;
 import logisticspipes.pipes.PipeItemsRequestLogistics;
+import logisticspipes.pipes.basic.CoreRoutedPipe;
 import logisticspipes.proxy.SimpleServiceLocator;
+import logisticspipes.request.RequestTree;
+import logisticspipes.routing.ServerRouter;
+import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.item.ItemIdentifier;
 import logisticspipes.world.item.LPItems;
 import logisticspipes.world.level.block.LPBlocks;
@@ -399,6 +408,91 @@ public final class AE2BridgeTests {
             .thenWaitUntil(() -> LPTestHelper.assertCount(network.target(), Items.GOLD_INGOT, 4, "Requester"))
             .thenWaitUntil(() -> assertCraftingOrders(helper, 0))
             .thenSucceed();
+    }
+
+    /**
+     * Two fluid provider pipes on two interfaces of one AE2 network offer its water once, promise no
+     * more than there is, and deliver it.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void fluidCountedOnce(GameTestHelper helper) {
+        fluidCountedOnce(helper, true);
+    }
+
+    /**
+     * One fluid provider pipe between two interfaces of one AE2 network does the same.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void fluidCountedOnceByOnePipe(GameTestHelper helper) {
+        fluidCountedOnce(helper, false);
+    }
+
+    private static void fluidCountedOnce(GameTestHelper helper, boolean twoProviders) {
+        LPTestHelper.placePowerJunction(helper, new BlockPos(0, 1, 1));
+        // An item provider on the same network, which reads its items and must not count for its fluids.
+        LPTestHelper.placePipe(helper, new BlockPos(1, 1, 1),
+            new PipeItemsProviderLogistics(LPItems.PIPE_PROVIDER.get()));
+        helper.setBlock(new BlockPos(1, 1, 2), AEBlocks.INTERFACE.block());
+        var first = LPTestHelper.placePipe(helper, new BlockPos(2, 1, 1),
+            new PipeFluidProvider(LPItems.PIPE_FLUID_PROVIDER.get()));
+        BlockPos meInterface = new BlockPos(2, 1, 2);
+        placeMeNetwork(helper, meInterface, new BlockPos(2, 1, 3), new BlockPos(1, 1, 3));
+        LPTestHelper.blockEntity(helper, new BlockPos(2, 2, 3), DriveBlockEntity.class).getInternalInventory()
+            .setItemDirect(1, AEItems.FLUID_CELL_1K.stack());
+        helper.setBlock(new BlockPos(3, 1, 2), AEBlocks.INTERFACE.block());
+        CoreRoutedPipe second = first;
+        if (twoProviders) {
+            second = LPTestHelper.placePipe(helper, new BlockPos(3, 1, 1),
+                new PipeFluidProvider(LPItems.PIPE_FLUID_PROVIDER.get()));
+        } else {
+            LPTestHelper.placePipe(helper, new BlockPos(3, 1, 1),
+                new PipeItemsBasicLogistics(LPItems.PIPE_BASIC.get()));
+            // On top of the pipe, joined to the network over the interface behind it.
+            helper.setBlock(new BlockPos(2, 2, 2), AEBlocks.INTERFACE.block());
+            helper.setBlock(new BlockPos(2, 2, 1), AEBlocks.INTERFACE.block());
+        }
+        BlockPos requesterPos = new BlockPos(5, 1, 1);
+        LPTestHelper.placePipe(helper, new BlockPos(4, 1, 1), new PipeItemsBasicLogistics(LPItems.PIPE_BASIC.get()));
+        var target = LPTestHelper.placeTank(helper, requesterPos.south(), Fluids.EMPTY, 0);
+        var requester = LPTestHelper.placePipe(helper, requesterPos,
+            new PipeFluidRequestLogistics(LPItems.PIPE_FLUID_REQUEST.get()));
+        CoreRoutedPipe other = second;
+        FluidIdentifier water = FluidIdentifier.get(Fluids.WATER);
+
+        helper.startSequence()
+            .thenWaitUntil(() -> assertGridReady(helper, meInterface))
+            .thenExecute(() -> {
+                long inserted = grid(meInterface, helper).getStorageService().getInventory()
+                    .insert(AEFluidKey.of(Fluids.WATER), 4000, Actionable.MODULATE, IActionSource.empty());
+                helper.assertValueEqual(inserted, 4000L, "mB put into the AE2 network");
+            })
+            .thenWaitUntil(() -> {
+                for (CoreRoutedPipe provider : List.of(first, other)) {
+                    LPTestHelper.assertRouted(requester, provider);
+                    LPTestHelper.assertPowered(provider);
+                }
+                LPTestHelper.assertPowered(requester);
+                assertOfferedByOne(helper, water, first, other);
+            })
+            .thenIdle(10)
+            .thenExecute(() -> {
+                helper.assertValueEqual(LPTestHelper.availableFluid(requester, Fluids.WATER), 4000, "mB offered");
+                helper.assertValueEqual(RequestTree.requestFluidPartial(water, 10_000, requester, null), 4000,
+                    "mB promised");
+            })
+            .thenWaitUntil(() -> LPTestHelper.assertTank(target, Fluids.WATER, 4000, "Requester"))
+            .thenExecute(() -> helper.assertValueEqual(grid(meInterface, helper).getStorageService().getInventory()
+                .getAvailableStacks().get(AEFluidKey.of(Fluids.WATER)), 0L, "mB left in the AE2 network"))
+            .thenSucceed();
+    }
+
+    /**
+     * Fails unless exactly one of the pipes answers requests for {@code fluid}.
+     */
+    private static void assertOfferedByOne(GameTestHelper helper, FluidIdentifier fluid, CoreRoutedPipe... pipes) {
+        long offering = Stream.of(pipes).distinct().filter(pipe -> ServerRouter
+            .getRoutersInterestedIn(fluid.getItemIdentifier()).get(pipe.getRouter().getSimpleID())).count();
+        helper.assertValueEqual(offering, 1L, "providers offering the fluid");
     }
 
     /* AE2 helpers */

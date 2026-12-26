@@ -47,8 +47,8 @@ Fixes and features that are not specific to our servers are offered back upstrea
 | An RS network counted once | done | done |
 | RS -> LP crafting | not done | not done |
 
-GameTests: `26.1` runs 135 (upstream's 119, 7 AE2 bridge, 5 Entangled link, 4 RS); `main` runs 12
-(7 AE2 bridge, 4 RS, 1 baseline).
+GameTests: `main` runs 56: 17 for crafting across systems and the baseline, and 39 for fluids, power and recipes
+(section 3).
 
 Notes:
 - AE2 networks joined by a Quantum Network Bridge or ME P2P are one grid to AE2, so they behave as one network.
@@ -73,6 +73,23 @@ Entangled and the Entangloporter are not; the links above replace it for them.
 Known limits: an item that reaches the near side after its link broke waits in the pipe's buffer for about a
 minute, then is re-routed or dropped as LP does for any broken route. Cross-dimension links and real chunk
 unloading are handled in code but not covered by GameTests.
+
+## 3. Fluids and power on `main` (0.0.1.3)
+
+| | `26.1` | `main` |
+|---|---|---|
+| Request, provider, supplier, satellite, insertion, extractor pipes | upstream | done |
+| Basic Fluid Pipe and Fluid Terminus | upstream | done |
+| Recipes for all fluid pipes and the RF Power Provider | upstream | done |
+| Fluids of an AE2 or RS network counted once | see its own pull request | done |
+| Fluid ingredient without a fluid satellite: the order is refused and says why | see its own pull request | done |
+| Tanks that open only on the side facing the pipe | see its own pull request | done |
+
+Known limits:
+- Fluids that one AE2 network sees of another through a storage bus are counted twice when the pipes read both
+  networks. Items are not.
+- AE2 and RS cannot craft fluids for the pipes, nor ask the pipes for them.
+- Chemicals (Mekanism) are not supported.
 
 ## Out of scope
 

@@ -13,6 +13,7 @@ import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.material.Fluids;
 
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -27,16 +28,21 @@ import com.refinedmods.refinedstorage.common.autocrafting.autocrafter.Autocrafte
 import com.refinedmods.refinedstorage.common.autocrafting.patterngrid.PatternGridBlockEntity;
 import com.refinedmods.refinedstorage.common.autocrafting.patterngrid.PatternType;
 import com.refinedmods.refinedstorage.common.content.DataComponents;
+import com.refinedmods.refinedstorage.common.support.resource.FluidResource;
 import com.refinedmods.refinedstorage.common.support.resource.ItemResource;
 
 import logisticspipes.LPConstants;
 import logisticspipes.integrations.refinedstorage.RSInterfaceInventoryHandler;
 import logisticspipes.integrations.refinedstorage.RSNetworks;
 import logisticspipes.inventory.IExternalCrafter;
+import logisticspipes.pipes.PipeFluidProvider;
+import logisticspipes.pipes.PipeFluidRequestLogistics;
 import logisticspipes.pipes.PipeItemsBasicLogistics;
 import logisticspipes.pipes.PipeItemsProviderLogistics;
 import logisticspipes.pipes.PipeItemsRequestLogistics;
 import logisticspipes.proxy.SimpleServiceLocator;
+import logisticspipes.request.RequestTree;
+import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.item.ItemIdentifier;
 import logisticspipes.world.item.LPItems;
 import network.rs485.logisticspipes.inventory.ProviderMode;
@@ -104,6 +110,51 @@ public final class RSBridgeTests {
                     .getOrDefault(ItemIdentifier.get(Items.DIRT), 0);
                 helper.assertValueEqual(dirt, 64, "dirt the network can request");
             })
+            .thenSucceed();
+    }
+
+    /**
+     * Two fluid provider pipes on two Interfaces of one Refined Storage network offer its water once and
+     * promise no more than there is.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void fluidCountedOnce(GameTestHelper helper) {
+        LPTestHelper.placePowerJunction(helper, new BlockPos(0, 1, 1));
+        LPTestHelper.placePipe(helper, new BlockPos(1, 1, 1), new PipeItemsBasicLogistics(LPItems.PIPE_BASIC.get()));
+        var first = LPTestHelper.placePipe(helper, new BlockPos(2, 1, 1),
+            new PipeFluidProvider(LPItems.PIPE_FLUID_PROVIDER.get()));
+        var target = LPTestHelper.placeTank(helper, new BlockPos(3, 1, 0), Fluids.EMPTY, 0);
+        var requester = LPTestHelper.placePipe(helper, new BlockPos(3, 1, 1),
+            new PipeFluidRequestLogistics(LPItems.PIPE_FLUID_REQUEST.get()));
+        var second = LPTestHelper.placePipe(helper, new BlockPos(4, 1, 1),
+            new PipeFluidProvider(LPItems.PIPE_FLUID_PROVIDER.get()));
+        BlockPos rsInterface = new BlockPos(2, 1, 2);
+        helper.setBlock(rsInterface, block("interface"));
+        helper.setBlock(new BlockPos(4, 1, 2), block("interface"));
+        helper.setBlock(new BlockPos(2, 1, 3), block("cable"));
+        helper.setBlock(new BlockPos(3, 1, 3), block("creative_controller"));
+        helper.setBlock(new BlockPos(4, 1, 3), block("cable"));
+        helper.setBlock(new BlockPos(3, 2, 3), block("external_storage"));
+        LPTestHelper.placeTank(helper, new BlockPos(3, 2, 2), Fluids.WATER, 4000);
+        FluidIdentifier water = FluidIdentifier.get(Fluids.WATER);
+
+        helper.startSequence()
+            .thenWaitUntil(() -> {
+                long stored = storage(helper, rsInterface).get(new FluidResource(Fluids.WATER));
+                helper.assertTrue(stored == 4000, "The RS network sees " + stored + " mB of water");
+                LPTestHelper.assertRouted(requester, first);
+                LPTestHelper.assertRouted(requester, second);
+                LPTestHelper.assertPowered(requester);
+                LPTestHelper.assertPowered(first);
+                LPTestHelper.assertPowered(second);
+            })
+            .thenIdle(40)
+            .thenExecute(() -> {
+                helper.assertValueEqual(LPTestHelper.availableFluid(requester, Fluids.WATER), 4000, "mB offered");
+                helper.assertValueEqual(RequestTree.requestFluidPartial(water, 10_000, requester, null), 4000,
+                    "mB promised");
+            })
+            .thenWaitUntil(() -> LPTestHelper.assertTank(target, Fluids.WATER, 4000, "Requester"))
             .thenSucceed();
     }
 

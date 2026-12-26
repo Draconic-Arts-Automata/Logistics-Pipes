@@ -1,21 +1,31 @@
 package logisticspipes.data.gametest;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.material.Fluid;
 
+import net.neoforged.neoforge.fluids.FluidStack;
+
+import logisticspipes.data.gametest.LPTestBlocks.TankBlockEntity;
 import logisticspipes.interfaces.routing.IRequestItems;
 import logisticspipes.pipes.basic.CoreRoutedPipe;
 import logisticspipes.pipes.basic.LogisticsBlockGenericPipe;
+import logisticspipes.pipes.upgrades.UpgradeManager;
+import logisticspipes.proxy.SimpleServiceLocator;
 import logisticspipes.request.RequestTree;
 import logisticspipes.routing.ServerRouter;
 import logisticspipes.routing.order.IOrderInfoProvider.ResourceType;
+import logisticspipes.utils.FluidIdentifier;
+import logisticspipes.utils.FluidIdentifierStack;
 import logisticspipes.utils.item.ItemIdentifier;
 import logisticspipes.utils.item.ItemIdentifierStack;
 import logisticspipes.world.level.block.LPBlocks;
@@ -105,7 +115,11 @@ public final class LPTestHelper {
      * interests only now and then, so a pipe configured a moment ago is not found yet.
      */
     public static void assertInterestedIn(CoreRoutedPipe pipe, Item item) {
-        if (!ServerRouter.getRoutersInterestedIn(ItemIdentifier.get(item)).get(pipe.getRouter().getSimpleID())) {
+        assertInterestedIn(pipe, ItemIdentifier.get(item));
+    }
+
+    public static void assertInterestedIn(CoreRoutedPipe pipe, ItemIdentifier item) {
+        if (!ServerRouter.getRoutersInterestedIn(item).get(pipe.getRouter().getSimpleID())) {
             throw failure("%s is not interested in %s yet", describe(pipe), item);
         }
     }
@@ -180,9 +194,76 @@ public final class LPTestHelper {
     }
 
     private static CoreRoutedPipe pipeAt(GameTestHelper helper, BlockPos pos) {
-        if (blockEntity(helper, pos, LogisticsTileGenericPipe.class).pipe instanceof CoreRoutedPipe pipe) {
-            return pipe;
+        return pipeAt(helper, pos, CoreRoutedPipe.class);
+    }
+
+    /**
+     * The pipe at {@code pos}, which has to be a {@code type}; needed after a reload, which replaces it.
+     */
+    public static <T extends CoreRoutedPipe> T pipeAt(GameTestHelper helper, BlockPos pos, Class<T> type) {
+        var pipe = blockEntity(helper, pos, LogisticsTileGenericPipe.class).pipe;
+        if (!type.isInstance(pipe)) {
+            throw failure("Expected a %s at %s, found %s", type.getSimpleName(), pos, pipe);
         }
-        throw failure("No routed pipe at %s", pos);
+        return type.cast(pipe);
+    }
+
+    /**
+     * Puts {@code upgrade} in the first free upgrade slot of {@code pipe}.
+     */
+    public static void addUpgrade(CoreRoutedPipe pipe, ItemLike upgrade) {
+        var upgrades = ((UpgradeManager) pipe.getUpgradeManager()).inv;
+        for (int i = 0; i < upgrades.getContainerSize(); i++) {
+            if (upgrades.getItem(i).isEmpty()) {
+                upgrades.setItem(i, new ItemStack(upgrade));
+                upgrades.setChanged();
+                return;
+            }
+        }
+        throw failure("No free upgrade slot on %s", describe(pipe));
+    }
+
+    /* Fluids */
+
+    /**
+     * A tank with {@code amount} mB of {@code fluid} in it, open on all sides.
+     */
+    public static TankBlockEntity placeTank(GameTestHelper helper, BlockPos pos, Fluid fluid, int amount) {
+        helper.setBlock(pos, LPTestBlocks.TANK.get());
+        TankBlockEntity tank = blockEntity(helper, pos, TankBlockEntity.class);
+        if (amount > 0) {
+            tank.tank.setFluid(new FluidStack(fluid, amount));
+        }
+        return tank;
+    }
+
+    /**
+     * Fails unless {@code tank} holds {@code amount} mB of {@code fluid} and nothing else.
+     */
+    public static void assertTank(TankBlockEntity tank, Fluid fluid, int amount, String where) {
+        FluidStack content = tank.tank.getFluid();
+        if (amount == 0 ? !content.isEmpty() : !content.is(fluid) || content.getAmount() != amount) {
+            throw failure("%s should hold %d mB of %s, holds %s", where, amount,
+                BuiltInRegistries.FLUID.getKey(fluid), content);
+        }
+    }
+
+    /**
+     * The item that stands for {@code fluid} in the slots of a pipe's screen.
+     */
+    public static ItemStack fluidItem(Fluid fluid) {
+        return FluidIdentifier.get(fluid).getItemIdentifier().makeNormalStack(1);
+    }
+
+    /**
+     * How much of {@code fluid} the network of {@code requester} says it can give.
+     */
+    public static int availableFluid(CoreRoutedPipe requester, Fluid fluid) {
+        FluidIdentifier wanted = FluidIdentifier.get(fluid);
+        return SimpleServiceLocator.logisticsFluidManager
+            .getAvailableFluid(requester.getRouter().getIRoutersByCost()).stream()
+            .filter(stack -> wanted.equals(stack.getFluid()))
+            .mapToInt(FluidIdentifierStack::getAmount)
+            .sum();
     }
 }
