@@ -938,6 +938,100 @@ public final class ChemicalTests {
 
     /* Helpers */
 
+    /**
+     * The server stops with hydrogen in every place where a parcel can be, just before the supplier's tank as
+     * well. It is all counted, and the supplier gets exactly what it wants.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = LONG_TIMEOUT)
+    public static void parcelsEverywhereChemical(GameTestHelper helper) {
+        parcelsEverywhere(helper, HYDROGEN);
+    }
+
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = LONG_TIMEOUT)
+    public static void parcelsEverywhereRadioactive(GameTestHelper helper) {
+        parcelsEverywhere(helper, WASTE);
+    }
+
+    private static void parcelsEverywhere(GameTestHelper helper, FluidIdentifier chemical) {
+        int inPipes = KeptContentTests.PLACES * 1000;
+        placeSupplyLine(helper, chemical, 16_000, 0, 0);
+        helper.startSequence()
+            .thenWaitUntil(() -> assertProvides(helper, chemical))
+            .thenExecute(() -> {
+                LPTestHelper.pipeAt(helper, REQUESTER, PipeFluidSupplierMk2.class).changeFluidAmount(12_000, null);
+                KeptContentTests.restart(helper, pos -> false, saved -> KeptContentTests.putEverywhere(helper, saved,
+                    container(chemical, 1000), PROVIDER, new BlockPos(3, 1, 1), REQUESTER,
+                    chemical.isRadioactive() ? Direction.UP : Direction.SOUTH));
+            })
+            .thenWaitUntil(() -> assertNearly(helper, store(REQUESTER, chemical), chemical, 12_000))
+            .thenIdle(300)
+            .thenExecute(() -> {
+                assertNearly(helper, store(REQUESTER, chemical), chemical, 12_000);
+                assertNearly(helper, store(PROVIDER, chemical), chemical, 16_000 - (12_000 - inPipes));
+                KeptContentTests.assertNothingHeld(helper, REQUESTER, chemical);
+                KeptContentTests.assertNothingDropped(helper);
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * A supplier that was saved with a parcel it had given up. It goes into the tank, and only the rest is ordered.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = LONG_TIMEOUT)
+    public static void heldChemicalIsUsed(GameTestHelper helper) {
+        heldIsUsed(helper, HYDROGEN);
+    }
+
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = LONG_TIMEOUT)
+    public static void heldRadioactiveIsUsed(GameTestHelper helper) {
+        heldIsUsed(helper, WASTE);
+    }
+
+    private static void heldIsUsed(GameTestHelper helper, FluidIdentifier chemical) {
+        placeSupplyLine(helper, chemical, 2000, 9000, 12_000);
+        helper.startSequence()
+            .thenIdle(5)
+            .thenExecute(() -> KeptContentTests.restart(helper, pos -> false,
+                saved -> KeptContentTests.addHeld(helper, saved.get(REQUESTER), container(chemical, 2000))))
+            .thenIdle(60)
+            .thenExecute(() -> {
+                assertNearly(helper, store(REQUESTER, chemical), chemical, 11_000);
+                KeptContentTests.assertNothingHeld(helper, REQUESTER, chemical);
+            })
+            .thenWaitUntil(() -> assertNearly(helper, store(REQUESTER, chemical), chemical, 12_000))
+            .thenIdle(300)
+            .thenExecute(() -> {
+                assertNearly(helper, store(REQUESTER, chemical), chemical, 12_000);
+                assertNearly(helper, store(PROVIDER, chemical), chemical, 1000);
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * {@link #placeLine} with a supplier at its end that wants {@code wanted}.
+     */
+    private static void placeSupplyLine(GameTestHelper helper, FluidIdentifier chemical, int amount, int stocked,
+        int wanted) {
+        LPTestHelper.placePowerJunction(helper, new BlockPos(0, 1, 1));
+        placeStore(helper, store(PROVIDER, chemical), chemical, amount);
+        FluidTests.placeProvider(helper, PROVIDER);
+        for (int x = 2; x < 5; x++) {
+            FluidTests.placeBasicPipe(helper, new BlockPos(x, 1, 1));
+        }
+        placeStore(helper, store(REQUESTER, chemical), chemical, stocked);
+        placeSupplier(helper, REQUESTER, chemical, wanted);
+        // It keeps asking when the waste that is left has decayed a little.
+        LPTestHelper.pipeAt(helper, REQUESTER, PipeFluidSupplierMk2.class).setRequestingPartials(chemical.isRadioactive());
+    }
+
+    private static void assertProvides(GameTestHelper helper, FluidIdentifier chemical) {
+        LPTestHelper.assertRouted(pipe(helper, REQUESTER), pipe(helper, PROVIDER));
+        LPTestHelper.assertRouted(pipe(helper, new BlockPos(3, 1, 1)), pipe(helper, REQUESTER));
+        if (available(pipe(helper, REQUESTER), chemical) <= 0) {
+            throw LPTestHelper.failure("The provider offers no %s", chemical);
+        }
+    }
+
     static FluidIdentifier chemical(String name) {
         return FluidIdentifier.getChemical(ResourceLocation.fromNamespaceAndPath("mekanism", name));
     }
