@@ -894,7 +894,7 @@ public final class KeptContentTests {
         }
     }
 
-    private static void assertTravelling(GameTestHelper helper, BlockPos pos) {
+    static void assertTravelling(GameTestHelper helper, BlockPos pos) {
         if (!LPTestHelper.pipeAt(helper, pos, CoreRoutedPipe.class).transport.items.iterator().hasNext()) {
             throw LPTestHelper.failure("Nothing in the pipe at %s", pos);
         }
@@ -969,7 +969,7 @@ public final class KeptContentTests {
         }
     }
 
-    private static void assertNothingDropped(GameTestHelper helper) {
+    static void assertNothingDropped(GameTestHelper helper) {
         AABB area = new AABB(Vec3.atLowerCornerOf(helper.absolutePos(BlockPos.ZERO)),
             Vec3.atLowerCornerOf(helper.absolutePos(new BlockPos(9, 5, 9)))).inflate(1);
         helper.assertTrue(helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).isEmpty(),
@@ -983,7 +983,7 @@ public final class KeptContentTests {
      *
      * @return what lets the late ones tick
      */
-    private static Runnable restart(GameTestHelper helper, Predicate<BlockPos> late) {
+    static Runnable restart(GameTestHelper helper, Predicate<BlockPos> late) {
         Map<BlockPos, CompoundTag> saved = save(helper);
         Map<UUID, UUID> ids = new HashMap<>();
         for (BlockPos pos : saved.keySet()) {
@@ -1037,7 +1037,7 @@ public final class KeptContentTests {
     /**
      * Saves everything of this test, takes it away, and loads it again.
      */
-    private static void reloadArea(GameTestHelper helper) {
+    static void reloadArea(GameTestHelper helper) {
         Map<BlockPos, CompoundTag> saved = save(helper);
         saved.keySet().forEach(pos -> unload(helper, pos));
         saved.forEach((pos, data) -> load(helper, pos, data));

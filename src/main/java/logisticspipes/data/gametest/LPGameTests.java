@@ -10,8 +10,8 @@ import logisticspipes.LPConstants;
 
 /**
  * Registers the GameTests that NeoForge does not find by itself. Test classes marked
- * {@code @GameTestHolder} are picked up from the mod's scan data; the AE2 and Refined Storage tests are
- * not marked, since NeoForge would then load them whether those mods are installed or not, and they are
+ * {@code @GameTestHolder} are picked up from the mod's scan data; the AE2, Refined Storage and
+ * Mekanism tests are not marked, since NeoForge would then load them whether those mods are installed or not, and they are
  * added here only when they are. {@code AEConstants.MOD_ID} is a compile-time constant, so reading it
  * loads nothing of AE2.
  *
@@ -33,6 +33,9 @@ public final class LPGameTests {
         }
         if (ModList.get().isLoaded(LPConstants.RS_MOD_ID)) {
             event.register(RSBridgeTests.class);
+        }
+        if (ModList.get().isLoaded(LPConstants.MEKANISM_MOD_ID)) {
+            event.register(ChemicalTests.class);
         }
     }
 }
