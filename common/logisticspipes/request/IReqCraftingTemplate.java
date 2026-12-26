@@ -8,5 +8,7 @@ public interface IReqCraftingTemplate extends ICraftingTemplate {
 
 	void addRequirement(IResource requirement, IAdditionalTargetInformation info);
 
+	void addUndeliverable(IResource requirement);
+
 	void addByproduct(ItemIdentifierStack byproductItem);
 }

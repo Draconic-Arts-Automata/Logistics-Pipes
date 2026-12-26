@@ -123,12 +123,12 @@ public class LogisticsRFPowerProviderTileEntity extends LogisticsPowerProviderTi
 	public void update() {
 		super.update();
 		if (MainProxy.isServer(getWorld())) {
+			// What cables pushed in counts in both modes: it would sit in the buffer unused otherwise.
 			if (freeSpace() > 0) {
-				if (LPConfigs.COMMON.POWER_SOURCE_MODE.get().equals(LPConfigs.PowerSourceMode.ADJACENT)) {
-					pullFromAdjacentStorage();
-				} else {
-					addStoredRF();
-				}
+				addStoredRF();
+			}
+			if (freeSpace() > 0 && LPConfigs.COMMON.POWER_SOURCE_MODE.get() == LPConfigs.PowerSourceMode.ADJACENT) {
+				pullFromAdjacentStorage();
 			}
 		}
 	}

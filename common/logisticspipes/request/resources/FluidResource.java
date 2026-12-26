@@ -4,8 +4,7 @@ import java.util.Objects;
 
 import javax.annotation.Nullable;
 
-import net.minecraft.network.chat.CommonComponents;
-import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Component;
 
 import lombok.Getter;
 
@@ -25,17 +24,36 @@ public class FluidResource implements IResource {
     @Getter
     @Nullable
 	private final IRequestFluid target;
+	/**
+	 * Whether this is missing because the crafting pipe that needs it has no fluid satellite to send it
+	 * to, and not because there is too little of it.
+	 */
+	@Getter
+	private final boolean withoutSatellite;
 	private int amount;
 
 	public FluidResource(FluidIdentifier liquid, int amount, @Nullable IRequestFluid target) {
+		this(liquid, amount, target, false);
+	}
+
+	private FluidResource(FluidIdentifier liquid, int amount, @Nullable IRequestFluid target, boolean withoutSatellite) {
 		this.liquid = liquid;
 		this.amount = amount;
 		this.target = target;
+		this.withoutSatellite = withoutSatellite;
+	}
+
+	/**
+	 * A fluid ingredient of a crafting pipe that has no fluid satellite to send it to.
+	 */
+	public static FluidResource withoutSatellite(FluidIdentifier liquid, int amount) {
+		return new FluidResource(liquid, amount, null, true);
 	}
 
 	public FluidResource(LPDataInput input) {
 		liquid = Objects.requireNonNull(FluidIdentifier.get(Objects.requireNonNull(input.readItemIdentifier())));
 		amount = input.readInt();
+		withoutSatellite = input.readBoolean();
 		target = null;
 	}
 
@@ -43,6 +61,7 @@ public class FluidResource implements IResource {
 	public void writeData(LPDataOutput output) {
 		output.writeItemIdentifier(liquid.getItemIdentifier());
 		output.writeInt(amount);
+		output.writeBoolean(withoutSatellite);
 	}
 
 	@Override
@@ -80,23 +99,22 @@ public class FluidResource implements IResource {
 
 	@Override
 	public IResource clone(int multiplier) {
-		return new FluidResource(liquid, amount * multiplier, target);
+		return new FluidResource(liquid, amount * multiplier, target, withoutSatellite);
 	}
 
 	@Override
 	public boolean mergeForDisplay(IResource resource, int withAmount) {
-		if (resource instanceof FluidResource) {
-			if (((FluidResource) resource).liquid.equals(liquid)) {
-				amount += withAmount;
-				return true;
-			}
+		if (resource instanceof FluidResource other && other.liquid.equals(liquid)
+				&& other.withoutSatellite == withoutSatellite) {
+			amount += withAmount;
+			return true;
 		}
 		return false;
 	}
 
 	@Override
 	public IResource copyForDisplayWith(int amount) {
-		return new FluidResource(liquid, amount, null);
+		return new FluidResource(liquid, amount, null, withoutSatellite);
 	}
 
 	@Override
@@ -108,6 +126,9 @@ public class FluidResource implements IResource {
 		builder.append(amount);
 		builder.append("mB ");
 		builder.append(liquid.makeFluidStack(1).getHoverName().getString());
+		if (withoutSatellite) {
+			builder.append(' ').append(Component.translatable("misc.logisticspipes.no_fluid_satellite").getString());
+		}
 		if (code != ColorCode.NONE) {
 			builder.append(ChatColor.WHITE);
 		}

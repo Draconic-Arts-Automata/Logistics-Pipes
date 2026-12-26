@@ -1,5 +1,6 @@
 package logisticspipes.inventory;
 
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -36,10 +37,25 @@ public final class SharedStorage {
     private static final long STALE_TICKS = 40;
 
     /**
-     * Store -> router simple id -> game time the router last faced it. Weak, so a store that is gone
-     * (an AE2 grid that was split or unloaded) drops out by itself.
+     * What a provider reads from a store. One store can hold several kinds, each read by providers of
+     * its own: a fluid provider must not keep the item providers from offering the items.
      */
-    private static final Map<Object, Map<Integer, Long>> FACING = new WeakHashMap<>();
+    public enum Kind {
+        ITEMS,
+        FLUIDS
+    }
+
+    /**
+     * For each kind: store -> router simple id -> game time the router last faced it. Weak, so a store
+     * that is gone (an AE2 grid that was split or unloaded) drops out by itself.
+     */
+    private static final Map<Kind, Map<Object, Map<Integer, Long>>> FACING = new EnumMap<>(Kind.class);
+
+    static {
+        for (Kind kind : Kind.values()) {
+            FACING.put(kind, new WeakHashMap<>());
+        }
+    }
 
     private static final ThreadLocal<Exclusion> EXCLUDED = new ThreadLocal<>();
 
@@ -47,18 +63,33 @@ public final class SharedStorage {
     }
 
     /**
-     * Records that the provider with {@code router} faces {@code key} now.
+     * Records that the item provider with {@code router} faces {@code key} now.
      */
-    public static synchronized void touch(Object key, IRouter router, long gameTime) {
-        FACING.computeIfAbsent(key, k -> new HashMap<>()).put(router.getSimpleID(), gameTime);
+    public static void touch(Object key, IRouter router, long gameTime) {
+        touch(Kind.ITEMS, key, router, gameTime);
     }
 
     /**
-     * Whether the provider with {@code router} is the one of its network that offers {@code key}:
-     * no provider with a lower router id that faces the same store is reachable from it.
+     * Records that the provider of {@code kind} with {@code router} faces {@code key} now.
      */
-    public static synchronized boolean isReader(Object key, IRouter router, long gameTime) {
-        Map<Integer, Long> facing = FACING.computeIfAbsent(key, k -> new HashMap<>());
+    public static synchronized void touch(Kind kind, Object key, IRouter router, long gameTime) {
+        FACING.get(kind).computeIfAbsent(key, k -> new HashMap<>()).put(router.getSimpleID(), gameTime);
+    }
+
+    /**
+     * Whether the item provider with {@code router} is the one of its network that offers {@code key}.
+     */
+    public static boolean isReader(Object key, IRouter router, long gameTime) {
+        return isReader(Kind.ITEMS, key, router, gameTime);
+    }
+
+    /**
+     * Whether the provider of {@code kind} with {@code router} is the one of its network that offers
+     * {@code key}: no such provider with a lower router id that faces the same store is reachable from
+     * it.
+     */
+    public static synchronized boolean isReader(Kind kind, Object key, IRouter router, long gameTime) {
+        Map<Integer, Long> facing = FACING.get(kind).computeIfAbsent(key, k -> new HashMap<>());
         int self = router.getSimpleID();
         facing.put(self, gameTime);
         List<List<ExitRoute>> routes = router.getRouteTable();
@@ -78,11 +109,11 @@ public final class SharedStorage {
     }
 
     /**
-     * Whether a provider of the network of {@code router} faces {@code key} now, so that the network
+     * Whether an item provider of the network of {@code router} faces {@code key} now, so that the network
      * reads that store directly.
      */
     public static synchronized boolean isFacedInNetwork(Object key, IRouter router, long gameTime) {
-        Map<Integer, Long> facing = FACING.get(key);
+        Map<Integer, Long> facing = FACING.get(Kind.ITEMS).get(key);
         if (facing == null) {
             return false;
         }

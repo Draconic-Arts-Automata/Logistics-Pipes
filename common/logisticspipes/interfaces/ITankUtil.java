@@ -26,4 +26,13 @@ public interface ITankUtil {
 	boolean canDrain(FluidIdentifier fluid);
 
 	int getFreeSpaceInsideTank(FluidIdentifier type);
+
+	/**
+	 * What identifies the store behind this tank when several blocks are views of the same one, such as
+	 * the ME Interfaces of one AE2 network; null for a tank of its own. See
+	 * {@link logisticspipes.inventory.SharedStorage}.
+	 */
+	default @Nullable Object getSharedStorageKey() {
+		return null;
+	}
 }

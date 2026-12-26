@@ -106,7 +106,7 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 		boolean fluidTile = SimpleServiceLocator.specialTankHandler.hasSpecialTankUtilFor(tile, dir.getOpposite());
 		if (tile != null && tile.getLevel() != null) {
 			Level level = tile.getLevel();
-			IFluidHandler fluidHandler = level.getCapability(Capabilities.FluidHandler.BLOCK, tile.getBlockPos(), dir);
+			IFluidHandler fluidHandler = level.getCapability(Capabilities.FluidHandler.BLOCK, tile.getBlockPos(), dir.getOpposite());
 			if (fluidHandler != null) {
 				fluidTile = true;
 			}

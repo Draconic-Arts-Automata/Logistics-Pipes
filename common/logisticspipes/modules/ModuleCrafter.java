@@ -524,7 +524,12 @@ public class ModuleCrafter extends LogisticsModule
 		for (int i = 0; i < liquidCrafter; i++) {
 			FluidIdentifier liquid = getFluidMaterial(i);
 			int amount = liquidAmounts.get(i);
-			if (liquid == null || amount <= 0 || liquidTarget[i] == null) {
+			if (liquid == null || amount <= 0) {
+				continue;
+			}
+			if (liquidTarget[i] == null) {
+				// No satellite to send it to: refuse the order, rather than craft without the fluid.
+				template.addUndeliverable(FluidResource.withoutSatellite(liquid, amount));
 				continue;
 			}
 			template.addRequirement(new FluidResource(liquid, amount, liquidTarget[i]), null);

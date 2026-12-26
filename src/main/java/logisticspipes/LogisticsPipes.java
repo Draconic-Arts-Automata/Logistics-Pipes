@@ -32,11 +32,14 @@ import logisticspipes.blocks.powertile.LogisticsRFPowerProviderTileEntity;
 import logisticspipes.client.ClientManager;
 import logisticspipes.commands.LogisticsPipesCommand;
 import logisticspipes.commands.chathelper.LPChatListener;
+import logisticspipes.data.LPBlockLootSubProvider;
+import logisticspipes.data.LPBlockTagsProvider;
 import logisticspipes.data.LPParticleProvider;
 import logisticspipes.data.LPSpriteSourceProvider;
 import logisticspipes.data.models.LPBlockModelProvider;
 import logisticspipes.data.models.LPItemModelProvider;
 import logisticspipes.data.gametest.LPGameTests;
+import logisticspipes.data.gametest.LPTestBlocks;
 import logisticspipes.data.recipes.LPRecipeProvider;
 import logisticspipes.integrations.entangled.EntangledConnection;
 import logisticspipes.integrations.mekanism.EntangloporterConnection;
@@ -113,6 +116,7 @@ public class LogisticsPipes {
         modEventBus.addListener(this::handleLoadComplete);
         modEventBus.addListener(this::handleGatherData);
         LPGameTests.register(modEventBus);
+        LPTestBlocks.register(modEventBus);
 
         if (dist.isClient()) {
             ClientManager.init(modEventBus);
@@ -239,6 +243,8 @@ public class LogisticsPipes {
 
         generator.addProvider(event.includeServer(),
             new LPRecipeProvider(packOutput, lookupProvider));
+        generator.addProvider(event.includeServer(), LPBlockLootSubProvider.create(packOutput, lookupProvider));
+        generator.addProvider(event.includeServer(), new LPBlockTagsProvider(packOutput, lookupProvider, fileHelper));
 
         generator.addProvider(event.includeClient(), new LPParticleProvider(packOutput, fileHelper));
         generator.addProvider(event.includeClient(),

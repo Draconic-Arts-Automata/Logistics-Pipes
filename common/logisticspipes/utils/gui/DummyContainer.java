@@ -31,7 +31,6 @@ import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.MinecraftColor;
 import logisticspipes.utils.item.ItemIdentifier;
 
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -357,7 +356,8 @@ public class DummyContainer extends AbstractContainerMenu {
 				ident = FluidIdentifier.get(ItemIdentifier.get(slot.getItem()));
 			}
 			if (ident == null) {
-				if (entityplayer instanceof LocalPlayer) {
+				// Not an instanceof check for the client's player class: that would load it on a server too.
+				if (entityplayer.level().isClientSide()) {
 					MainProxy.getProxy(true).openFluidSelectGui(slotId);
 				}
 			}

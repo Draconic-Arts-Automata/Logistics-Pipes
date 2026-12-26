@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 import appeng.api.config.Actionable;
+import appeng.api.networking.IGrid;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEKey;
@@ -42,17 +43,31 @@ public class AENetworkTankHandler implements ISpecialTankUtilProvider {
         if (storage == null) {
             return null;
         }
-        return new AETankUtil(storage, AE2Networks.actionSource(blockEntity));
+        return new AETankUtil(storage, AE2Networks.actionSource(blockEntity),
+            AE2Networks.findActiveGrid(blockEntity, dir));
     }
 
     private static final class AETankUtil extends NetworkTankUtil {
 
         private final MEStorage storage;
         private final IActionSource source;
+        /**
+         * The network behind the interface, which every interface of it shows alike; null when it is not
+         * active.
+         */
+        @Nullable
+        private final IGrid grid;
 
-        private AETankUtil(MEStorage storage, IActionSource source) {
+        private AETankUtil(MEStorage storage, IActionSource source, @Nullable IGrid grid) {
             this.storage = storage;
             this.source = source;
+            this.grid = grid;
+        }
+
+        @Nullable
+        @Override
+        public Object getSharedStorageKey() {
+            return grid;
         }
 
         @Override

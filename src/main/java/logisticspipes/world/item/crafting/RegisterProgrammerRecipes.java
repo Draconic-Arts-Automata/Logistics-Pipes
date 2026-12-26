@@ -38,6 +38,7 @@ import logisticspipes.pipes.upgrades.PowerTransportationUpgrade;
 import logisticspipes.pipes.upgrades.SneakyUpgradeConfig;
 import logisticspipes.pipes.upgrades.SpeedUpgrade;
 import logisticspipes.pipes.upgrades.UpgradeModuleUpgrade;
+import logisticspipes.pipes.upgrades.power.RFPowerSupplierUpgrade;
 import logisticspipes.world.item.LPItems;
 import logisticspipes.world.level.block.entity.LogisticsProgramCompilerBlockEntity;
 import network.rs485.logisticspipes.module.AsyncAdvancedExtractor;
@@ -114,6 +115,8 @@ public class RegisterProgrammerRecipes {
         registerUpgradeRecipe(LogisticsProgramCompilerBlockEntity.ProgramCategories.TIER_2,
             PowerTransportationUpgrade.getName());
         registerUpgradeRecipe(LogisticsProgramCompilerBlockEntity.ProgramCategories.TIER_2,
+            RFPowerSupplierUpgrade.getName());
+        registerUpgradeRecipe(LogisticsProgramCompilerBlockEntity.ProgramCategories.TIER_2,
             CraftingMonitoringUpgrade.getName());
         registerUpgradeRecipe(LogisticsProgramCompilerBlockEntity.ProgramCategories.BASIC,
             OpaqueUpgrade.getName());
@@ -163,10 +166,12 @@ public class RegisterProgrammerRecipes {
         registerPipeRecipeCategory(LogisticsProgramCompilerBlockEntity.ProgramCategories.FLUID,
             LPItems.PIPE_FLUID_SUPPLIER.get());
 
-        // PipeFluidBasic and PipeFluidTerminus were removed in the 1.20.1 migration; their
-        // LPItems fields are null. LP1 used pipeFluidBasic as the 's' base for the rest of the
-        // fluid-pipe line, so here we substitute pipeFluidSupplier (a registered fluid pipe) as
-        // the base — mirroring how the pipeFluidSupplierMk2 recipe below is keyed off pipeFluidSupplier.
+        registerPipeRecipeCategory(LogisticsProgramCompilerBlockEntity.ProgramCategories.FLUID,
+            LPItems.FLUID_CONTAINER.get());
+        registerPipeRecipeCategory(LogisticsProgramCompilerBlockEntity.ProgramCategories.FLUID,
+            LPItems.PIPE_FLUID_BASIC.get());
+        registerPipeRecipeCategory(LogisticsProgramCompilerBlockEntity.ProgramCategories.FLUID,
+            LPItems.PIPE_FLUID_TERMINUS.get());
         registerPipeRecipeCategory(LogisticsProgramCompilerBlockEntity.ProgramCategories.FLUID,
             LPItems.PIPE_FLUID_REQUEST.get());
         registerPipeRecipeCategory(LogisticsProgramCompilerBlockEntity.ProgramCategories.FLUID,

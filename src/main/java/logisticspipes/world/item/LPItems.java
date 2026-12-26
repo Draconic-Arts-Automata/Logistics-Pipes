@@ -29,12 +29,14 @@ import logisticspipes.modules.ModulePolymorphicItemSink;
 import logisticspipes.modules.ModuleProvider;
 import logisticspipes.modules.ModuleTerminus;
 import logisticspipes.pipes.PipeBlockRequestTable;
+import logisticspipes.pipes.PipeFluidBasic;
 import logisticspipes.pipes.PipeFluidExtractor;
 import logisticspipes.pipes.PipeFluidInsertion;
 import logisticspipes.pipes.PipeFluidProvider;
 import logisticspipes.pipes.PipeFluidRequestLogistics;
 import logisticspipes.pipes.PipeFluidSatellite;
 import logisticspipes.pipes.PipeFluidSupplierMk2;
+import logisticspipes.pipes.PipeFluidTerminus;
 import logisticspipes.pipes.PipeItemsBasicLogistics;
 import logisticspipes.pipes.PipeItemsCraftingLogistics;
 import logisticspipes.pipes.PipeItemsFirewall;
@@ -230,6 +232,10 @@ public class LPItems {
         LogisticsBlockGenericPipe.registerPipe(deferredRegister, "transport_basic",
             PipeItemsBasicTransport::new);
     // Fluid pipes
+    public static final DeferredItem<ItemLogisticsPipe> PIPE_FLUID_BASIC =
+        LogisticsBlockGenericPipe.registerPipe(deferredRegister, "fluid_basic", PipeFluidBasic::new);
+    public static final DeferredItem<ItemLogisticsPipe> PIPE_FLUID_TERMINUS =
+        LogisticsBlockGenericPipe.registerPipe(deferredRegister, "fluid_terminus", PipeFluidTerminus::new);
     public static final DeferredItem<ItemLogisticsPipe> PIPE_FLUID_SUPPLIER =
         LogisticsBlockGenericPipe.registerPipe(deferredRegister, "fluid_supplier",
             PipeItemsFluidSupplier::new);

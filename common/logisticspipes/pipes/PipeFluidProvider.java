@@ -1,10 +1,13 @@
 package logisticspipes.pipes;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import logisticspipes.interfaces.ISpecialTankAccessHandler;
@@ -14,6 +17,7 @@ import logisticspipes.interfaces.routing.IAdditionalTargetInformation;
 import logisticspipes.interfaces.routing.IFilter;
 import logisticspipes.interfaces.routing.IProvideFluids;
 import logisticspipes.interfaces.routing.IRequestFluid;
+import logisticspipes.inventory.SharedStorage;
 import logisticspipes.logisticspipes.IRoutedItem;
 import logisticspipes.logisticspipes.IRoutedItem.TransportMode;
 import logisticspipes.pipes.basic.fluid.FluidRoutedPipe;
@@ -46,6 +50,7 @@ public class PipeFluidProvider extends FluidRoutedPipe implements IProvideFluids
 	@Override
 	public void enabledUpdateEntity() {
 		super.enabledUpdateEntity();
+		touchSharedStores();
 		if (!getFluidOrderManager().hasOrders(ResourceType.PROVIDER) || !isNthTick(6)) {
 			return;
 		}
@@ -126,10 +131,41 @@ public class PipeFluidProvider extends FluidRoutedPipe implements IProvideFluids
 		}
 	}
 
+	/**
+	 * The tanks this provider offers fluids from: all beside it, but of the views of one shared store
+	 * only one, and none when another provider of the network offers that store already. See
+	 * {@link SharedStorage}.
+	 */
+	private List<Pair<NeighborTileEntity<BlockEntity>, ITankUtil>> getOfferedTanks() {
+		List<Pair<NeighborTileEntity<BlockEntity>, ITankUtil>> offered = new ArrayList<>();
+		Set<Object> seen = new HashSet<>();
+		for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> tank : PipeFluidUtil.INSTANCE.getAdjacentTanks(this, false)) {
+			Object store = tank.getValue2().getSharedStorageKey();
+			if (store == null || (seen.add(store)
+					&& SharedStorage.isReader(SharedStorage.Kind.FLUIDS, store, getRouter(), getWorld().getGameTime()))) {
+				offered.add(tank);
+			}
+		}
+		return offered;
+	}
+
+	/**
+	 * Tells {@link SharedStorage} which shared stores this provider faces, so that the providers facing
+	 * one store agree on which of them offers it.
+	 */
+	private void touchSharedStores() {
+		for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> tank : PipeFluidUtil.INSTANCE.getAdjacentTanks(this, false)) {
+			Object store = tank.getValue2().getSharedStorageKey();
+			if (store != null) {
+				SharedStorage.touch(SharedStorage.Kind.FLUIDS, store, getRouter(), getWorld().getGameTime());
+			}
+		}
+	}
+
 	@Override
 	public Map<FluidIdentifier, Integer> getAvailableFluids() {
 		Map<FluidIdentifier, Integer> map = new HashMap<>();
-		for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> pair : PipeFluidUtil.INSTANCE.getAdjacentTanks(this, false)) {
+		for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> pair : getOfferedTanks()) {
 			boolean fallback = true;
 			if (pair.getValue2() instanceof ISpecialTankUtil) {
 				final ISpecialTankUtil util = (ISpecialTankUtil) pair.getValue2();
@@ -193,7 +229,7 @@ public class PipeFluidProvider extends FluidRoutedPipe implements IProvideFluids
 		}
 		FluidIdentifier fluid = ((FluidResource) tree.getRequestType()).getFluid();
 		AtomicInteger containedAmount = new AtomicInteger(0);
-		for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> pair : PipeFluidUtil.INSTANCE.getAdjacentTanks(this, false)) {
+		for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> pair : getOfferedTanks()) {
 			boolean fallback = true;
 			if (pair.getValue2() instanceof ISpecialTankUtil) {
 				final ISpecialTankUtil util = (ISpecialTankUtil) pair.getValue2();
@@ -225,7 +261,10 @@ public class PipeFluidProvider extends FluidRoutedPipe implements IProvideFluids
 		}
 		FluidLogisticsPromise promise = new FluidLogisticsPromise();
 		promise.liquid = fluid;
-		promise.amount = Math.min(tree.getMissingAmount(), containedAmount.get() - root.getAllPromissesFor(this, fluid.getItemIdentifier()));
+		// Less what earlier orders have been promised and not sent yet, and what this request has.
+		int free = containedAmount.get() - getFluidOrderManager().totalFluidsCountInOrders(fluid)
+				- root.getAllPromissesFor(this, fluid.getItemIdentifier());
+		promise.amount = Math.min(tree.getMissingAmount(), free);
 		promise.sender = this;
 		promise.type = ResourceType.PROVIDER;
 		if (promise.amount > 0) {
@@ -251,7 +290,7 @@ public class PipeFluidProvider extends FluidRoutedPipe implements IProvideFluids
 	@Override
 	//work in progress, currently not active code.
 	public void collectSpecificInterests(Collection<ItemIdentifier> itemIdentifiers) {
-		for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> pair : PipeFluidUtil.INSTANCE.getAdjacentTanks(this, false)) {
+		for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> pair : getOfferedTanks()) {
 			boolean fallback = true;
 			if (pair.getValue2() instanceof ISpecialTankUtil) {
 				final ISpecialTankUtil util = (ISpecialTankUtil) pair.getValue2();
