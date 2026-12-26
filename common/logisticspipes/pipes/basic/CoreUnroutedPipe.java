@@ -1,5 +1,6 @@
 package logisticspipes.pipes.basic;
 
+import logisticspipes.utils.SafeNbt;
 import java.util.List;
 import javax.annotation.Nullable;
 import logisticspipes.api.ILPPipe;
@@ -119,7 +120,7 @@ public abstract class CoreUnroutedPipe implements IClientState, ILPPipe, ILPCCTy
 	}
 
 	public void readFromNBT(CompoundTag data, HolderLookup.Provider provider) {
-		transport.readFromNBT(data, provider);
+		SafeNbt.part(() -> "what is inside " + this, () -> transport.readFromNBT(data, provider));
 	}
 
 	public boolean needsInit() {
@@ -131,7 +132,12 @@ public abstract class CoreUnroutedPipe implements IClientState, ILPPipe, ILPCCTy
 		initialized = true;
 	}
 
-	public void onBlockRemoval() {}
+	/**
+	 * Called when the pipe is taken out of the world, by whatever means.
+	 */
+	public void onBlockRemoval() {
+		transport.dropAll();
+	}
 
 	@Nullable
 	public LogisticsTileGenericPipe getContainer() {

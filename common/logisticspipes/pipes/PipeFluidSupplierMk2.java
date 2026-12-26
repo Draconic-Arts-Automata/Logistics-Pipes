@@ -94,6 +94,7 @@ public class PipeFluidSupplierMk2 extends FluidRoutedPipe implements IRequestFlu
 	private int amount = 0;
 
 	private final Map<FluidIdentifier, Integer> requestedItems = new HashMap<>();
+	private boolean justLoaded = false;
 
 	private boolean requestPartials = false;
 	private MinMode bucketMinimum = MinMode.ONEBUCKET;
@@ -107,6 +108,11 @@ public class PipeFluidSupplierMk2 extends FluidRoutedPipe implements IRequestFlu
 			return;
 		}
 		super.throttledUpdateEntity();
+		if (justLoaded) {
+			// The pipes that still have orders of this one tell it while the world loads.
+			justLoaded = false;
+			return;
+		}
 		if (dummyInventory.getIDStackInSlot(0) == null) {
 			return;
 		}
@@ -146,6 +152,9 @@ public class PipeFluidSupplierMk2 extends FluidRoutedPipe implements IRequestFlu
 			if (centerTank != null && centerTank.getFluid() != null && wantFluids.containsKey(FluidIdentifier.get(centerTank.getFluid()))) {
 				haveFluids.merge(FluidIdentifier.get(centerTank.getFluid()), centerTank.getFluid().getAmount(), Integer::sum);
 			}
+
+			//What has arrived and waits for room
+			haveFluids.merge(fIdent, transport.getWaitingAmount(fIdent), Integer::sum);
 
 			//HashMap<Integer, Integer> needFluids = new HashMap<Integer, Integer>();
 			//Reduce what I have and what have been requested already
@@ -206,6 +215,7 @@ public class PipeFluidSupplierMk2 extends FluidRoutedPipe implements IRequestFlu
 	@Override
 	public void readFromNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider) {
 		super.readFromNBT(nbttagcompound, provider);
+		justLoaded = true;
 		dummyInventory.readFromNBT(nbttagcompound, provider, "");
 		requestPartials = nbttagcompound.getBoolean("requestpartials");
 		amount = nbttagcompound.getInt("amount");
@@ -249,6 +259,11 @@ public class PipeFluidSupplierMk2 extends FluidRoutedPipe implements IRequestFlu
 	@Override
 	public void liquidLost(FluidIdentifier item, int amount) {
 		decreaseRequested(item, amount);
+	}
+
+	@Override
+	public void liquidExpected(FluidIdentifier item, int amount) {
+		requestedItems.merge(item, amount, Integer::sum);
 	}
 
 	@Override

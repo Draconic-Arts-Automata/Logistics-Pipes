@@ -1,5 +1,6 @@
 package logisticspipes.blocks.stats;
 
+import logisticspipes.utils.SafeNbt;
 import java.util.ArrayList;
 import java.util.List;
 import logisticspipes.world.level.block.entity.LogisticsSolidBlockEntity;
@@ -51,12 +52,15 @@ public class LogisticsStatisticsTileEntity extends LogisticsSolidBlockEntity imp
 	@Override
 	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.loadAdditional(tag, registries);
+		tasks.clear();
 		int size = tag.getInt("taskSize");
 		for (int i = 0; i < size; i++) {
-			CompoundTag subTag = (CompoundTag) tag.get("Task_" + i);
+			CompoundTag subTag = tag.getCompound("Task_" + i);
 			TrackingTask task = new TrackingTask();
-			task.readFromNBT(subTag, registries);
-			tasks.add(task);
+			SafeNbt.part(() -> "a statistic at " + getBlockPos(), () -> task.readFromNBT(subTag, registries));
+			if (task.item != null) {
+				tasks.add(task);
+			}
 		}
 	}
 

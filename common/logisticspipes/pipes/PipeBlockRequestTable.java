@@ -278,13 +278,13 @@ public class PipeBlockRequestTable extends PipeItemsRequestLogistics implements 
 		CraftingInput craftingInput = CraftingInput.of(3,3, craftInv.getItems());
 		List<RecipeHolder<CraftingRecipe>> list = new ArrayList<>();
 		for (RecipeHolder<CraftingRecipe> r : CraftingUtil.getRecipeList()) {
-			if (r.value().matches(craftingInput, getWorld())) {
+			if (CraftingUtil.matches(r, craftingInput, getWorld())) {
 				list.add(r);
 			}
 		}
 		if (list.size() == 1) {
 			cache = list.get(0);
-			resultInv.setItem(0, cache.value().assemble(craftingInput, getWorld().registryAccess()));
+			resultInv.setItem(0, CraftingUtil.assemble(cache, craftingInput));
 			targetType = null;
 		} else if (list.size() > 1) {
 			if (targetType != null) {
@@ -294,7 +294,7 @@ public class PipeBlockRequestTable extends PipeItemsRequestLogistics implements 
 						craftInv.setItem(i, matrix.getItem(i));
 					}
 					craftingInput = CraftingInput.of(3,3, craftInv.getItems());
-					ItemStack result = recipe.value().assemble(craftingInput, getWorld().registryAccess());
+					ItemStack result = CraftingUtil.assemble(recipe, craftingInput);
 					if (targetType == ItemIdentifier.get(result)) {
 						resultInv.setItem(0, result);
 						cache = recipe;
@@ -304,7 +304,7 @@ public class PipeBlockRequestTable extends PipeItemsRequestLogistics implements 
 			}
 			if (cache == null) {
 				cache = list.get(0);
-				ItemStack result = cache.value().assemble(craftingInput, getWorld().registryAccess());
+				ItemStack result = CraftingUtil.assemble(cache, craftingInput);
 				resultInv.setItem(0, result);
 				targetType = ItemIdentifier.get(result);
 			}
@@ -329,7 +329,7 @@ public class PipeBlockRequestTable extends PipeItemsRequestLogistics implements 
 		CraftingInput craftingInput = CraftingInput.of(3,3, craftInv.getItems());
 		List<RecipeHolder<CraftingRecipe>> list = new ArrayList<>();
 		for (RecipeHolder<CraftingRecipe> r : CraftingUtil.getRecipeList()) {
-			if (r.value().matches(craftingInput, getWorld())) {
+			if (CraftingUtil.matches(r, craftingInput, getWorld())) {
 				list.add(r);
 			}
 		}
@@ -346,7 +346,7 @@ public class PipeBlockRequestTable extends PipeItemsRequestLogistics implements 
 					craftInv.setItem(i, matrix.getItem(i));
 				}
 				craftingInput = CraftingInput.of(3,3, craftInv.getItems());
-				if (targetType == ItemIdentifier.get(recipe.value().assemble(craftingInput, getWorld().registryAccess()))) {
+				if (targetType == ItemIdentifier.get(CraftingUtil.assemble(recipe, craftingInput))) {
 					if (down) {
 						found = true;
 					} else {
@@ -368,7 +368,7 @@ public class PipeBlockRequestTable extends PipeItemsRequestLogistics implements 
 				craftInv.setItem(i, matrix.getItem(i));
 			}
 			craftingInput = CraftingInput.of(3,3, craftInv.getItems());
-			targetType = ItemIdentifier.get(cache.value().assemble(craftingInput, getWorld().registryAccess()));
+			targetType = ItemIdentifier.get(CraftingUtil.assemble(cache, craftingInput));
 		}
 		if (!localGuiWatcher.isEmpty() && getWorld() != null && MainProxy.isServer(getWorld())) {
 			MainProxy.sendToPlayerList(PacketHandler.getPacket(CraftingSetType.class).setTargetType(targetType).setTilePos(container), localGuiWatcher);
@@ -431,10 +431,10 @@ public class PipeBlockRequestTable extends PipeItemsRequestLogistics implements 
 			}
 		}
 		var craftingInput = CraftingInput.of(3,3, crafter.getItems());
-		if (!cache.value().matches(craftingInput, getWorld())) {
+		if (!CraftingUtil.matches(cache, craftingInput, getWorld())) {
 			return ItemStack.EMPTY; //Fix MystCraft
 		}
-		ItemStack result = cache.value().assemble(craftingInput, getWorld().registryAccess());
+		ItemStack result = CraftingUtil.assemble(cache, craftingInput);
 		if (result.isEmpty()) {
 			return ItemStack.EMPTY;
 		}
@@ -449,7 +449,18 @@ public class PipeBlockRequestTable extends PipeItemsRequestLogistics implements 
 			}
 		}
 		craftingInput = CraftingInput.of(3,3, crafter.getItems());
-		result = cache.value().assemble(craftingInput, getWorld().registryAccess());
+		result = CraftingUtil.assemble(cache, craftingInput);
+		if (result.isEmpty()) {
+			for (ItemStack ingredient : crafter.getItems()) {
+				if (!ingredient.isEmpty()) {
+					ingredient.setCount(inv.addCompressed(ingredient, false));
+					if (ingredient.getCount() > 0) {
+						ItemIdentifierInventory.dropItems(getWorld(), ingredient, getX(), getY(), getZ());
+					}
+				}
+			}
+			return ItemStack.EMPTY;
+		}
 		if (fake == null) {
 			fake = MainProxy.getFakePlayer(getWorld());
 		}

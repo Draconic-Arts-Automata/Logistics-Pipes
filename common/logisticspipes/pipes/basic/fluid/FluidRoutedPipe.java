@@ -1,12 +1,10 @@
 package logisticspipes.pipes.basic.fluid;
 
+import logisticspipes.utils.SafeNbt;
 import java.util.List;
 import javax.annotation.Nullable;
 import logisticspipes.LogisticsPipes;
 import logisticspipes.interfaces.ITankUtil;
-import logisticspipes.interfaces.routing.IRequireReliableFluidTransport;
-import logisticspipes.logisticspipes.IRoutedItem;
-import logisticspipes.logisticspipes.IRoutedItem.TransportMode;
 import logisticspipes.modules.LogisticsModule;
 import logisticspipes.pipes.PipeFluidUtil;
 import logisticspipes.pipes.basic.CoreRoutedPipe;
@@ -23,7 +21,6 @@ import logisticspipes.transport.PipeFluidTransportLogistics;
 import logisticspipes.utils.CacheHolder.CacheTypes;
 import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.FluidIdentifierStack;
-import logisticspipes.utils.FluidSinkReply;
 import logisticspipes.utils.item.ItemIdentifierStack;
 import logisticspipes.utils.tuples.Pair;
 import net.minecraft.core.Direction;
@@ -203,7 +200,7 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 			ItemIdentifierStack item = next.getItem();
 			if (item.getItem().isFluidContainer()) {
 				FluidIdentifierStack liquid = SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(item, getWorld().registryAccess());
-				if (liquid.getFluid().equals(ident)) {
+				if (liquid != null && liquid.getFluid().equals(ident)) {
 					amount += liquid.getAmount();
 				}
 			}
@@ -217,6 +214,31 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 
 	public abstract boolean canReceiveFluid();
 
+	/**
+	 * Puts as much of {@code liquid} as fits into the tanks beside the pipe, and then into those of the
+	 * pipe itself.
+	 *
+	 * @param side the side the liquid came out at, or null when it did not go towards a tank
+	 * @return how much went in; {@code liquid} is left as it is
+	 */
+	public int insertIntoTanks(FluidIdentifierStack liquid, @Nullable Direction side) {
+		FluidIdentifierStack left = liquid.getFluid().makeFluidIdentifierStack(liquid.getAmount());
+		for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> util : PipeFluidUtil.INSTANCE.getAdjacentTanks(this, false)) {
+			if (left.getAmount() <= 0) {
+				break;
+			}
+			left.lowerAmount(util.getValue2().fill(left, true));
+		}
+		PipeFluidTransportLogistics tanks = (PipeFluidTransportLogistics) transport;
+		if (side != null && left.getAmount() > 0) {
+			left.lowerAmount(tanks.sideTanks[side.ordinal()].fill(left.makeFluidStack(), IFluidHandler.FluidAction.EXECUTE));
+		}
+		if (left.getAmount() > 0) {
+			left.lowerAmount(tanks.internalTank.fill(left.makeFluidStack(), IFluidHandler.FluidAction.EXECUTE));
+		}
+		return liquid.getAmount() - left.getAmount();
+	}
+
 	public boolean endReached(LPTravelingItemServer arrivingItem, BlockEntity tile) {
 		if (canInsertToTanks() && MainProxy.isServer(getWorld())) {
 			getCacheHolder().trigger(CacheTypes.Inventory);
@@ -226,58 +248,13 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 			if (getRouter().getSimpleID() != arrivingItem.getDestination()) {
 				return false;
 			}
-			int filled;
 			FluidIdentifierStack liquid = SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(arrivingItem.getItemIdentifierStack(), getWorld().registryAccess());
-			if (isConnectableTank(tile, arrivingItem.output, false)) {
-				//Try to put liquid into all adjacent tanks.
-				for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> util : PipeFluidUtil.INSTANCE.getAdjacentTanks(this, false)) {
-					filled = util.getValue2().fill(liquid, true);
-					liquid.lowerAmount(filled);
-					if (liquid.getAmount() != 0) {
-						continue;
-					}
-					return true;
-				}
-				//Try inserting the liquid into the pipe side tank
-				filled = ((PipeFluidTransportLogistics) transport).sideTanks[arrivingItem.output.ordinal()].fill(liquid.makeFluidStack(), IFluidHandler.FluidAction.EXECUTE);
-				if (filled == liquid.getAmount()) {
-					return true;
-				}
-				liquid.lowerAmount(filled);
-			}
-			//Try inserting the liquid into the pipe internal tank
-			filled = ((PipeFluidTransportLogistics) transport).internalTank.fill(liquid.makeFluidStack(), IFluidHandler.FluidAction.EXECUTE);
-			if (filled == liquid.getAmount()) {
+			if (liquid == null) {
 				return true;
 			}
-			//If liquids still exist,
-			liquid.lowerAmount(filled);
-
-			if (this instanceof IRequireReliableFluidTransport) {
-				((IRequireReliableFluidTransport) this).liquidNotInserted(liquid.getFluid(), liquid.getAmount());
-			}
-
-			IRoutedItem routedItem = SimpleServiceLocator.routedItemHelper.createNewTravelItem(SimpleServiceLocator.logisticsFluidManager.getFluidContainer(liquid, getWorld().registryAccess()));
-			// Carry forward the arriving item's jam list so the rerouted remainder does
-			// not immediately pick the same (now-full) path again, and add this pipe's
-			// router to prevent looping back here on the very next hop.
-			for (int simpleId : arrivingItem.getJamList()) {
-				logisticspipes.routing.IRouter r = SimpleServiceLocator.routerManager.getRouter(simpleId);
-				if (r != null) {
-					routedItem.addToJamList(r);
-				}
-			}
-			routedItem.addToJamList(getRouter());
-			Pair<Integer, FluidSinkReply> replies = SimpleServiceLocator.logisticsFluidManager.getBestReply(liquid, getRouter(), routedItem.getJamList());
-			if (replies == null) {
-				// clear destination without marking item as lost
-				routedItem.setDestination(0);
-			} else {
-				int dest = replies.getValue1();
-				routedItem.setDestination(dest);
-			}
-			routedItem.setTransportMode(TransportMode.Passive);
-			this.queueRoutedItem(routedItem, arrivingItem.output.getOpposite());
+			liquid.lowerAmount(insertIntoTanks(liquid, isConnectableTank(tile, arrivingItem.output, false) ? arrivingItem.output : null));
+			// What does not fit waits in the pipe, which looks for another place for it as well.
+			transport.holdArrived(liquid);
 			return true;
 		}
 		return false;
@@ -313,17 +290,22 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 	}
 
 	@Override
+	public boolean hasWorkToSave() {
+		return super.hasWorkToSave() || (orderFluidManager != null && orderFluidManager.hasOrdersToSave());
+	}
+
+	@Override
 	public void writeToNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider) {
 		super.writeToNBT(nbttagcompound, provider);
 		if (orderFluidManager != null) {
-			orderFluidManager.writeToNBT(nbttagcompound, provider);
+			SafeNbt.part(() -> "the orders of " + this, () -> orderFluidManager.writeToNBT(nbttagcompound, provider));
 		}
 	}
 
 	@Override
 	public void readFromNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider) {
 		super.readFromNBT(nbttagcompound, provider);
-		getFluidOrderManager().readFromNBT(nbttagcompound, provider);
+		SafeNbt.part(() -> "the orders of " + this, () -> getFluidOrderManager().readFromNBT(nbttagcompound, provider));
 	}
 
 	@Override

@@ -7,6 +7,9 @@
 
 package logisticspipes.pipes.basic;
 
+import net.minecraft.nbt.Tag;
+import logisticspipes.proxy.LPRegistries;
+import logisticspipes.utils.SafeNbt;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -297,6 +300,10 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 
 	private void sendRoutedItem(IRoutedItem routedItem, Direction from) {
         Objects.requireNonNull(from);
+		if (routedItem.getDestinationUUID() != null) {
+			// Its destination is known by the UUID alone after a reload.
+			routedItem.checkIDFromUUID();
+		}
 
 		transport.injectItem(routedItem, from.getOpposite());
 
@@ -321,12 +328,49 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 	}
 
 	private void notifyOfSend(ItemRoutingInformation routedItem) {
-		inTransitToMe.add(routedItem);
+		if (!inTransitToMe.contains(routedItem)) {
+			inTransitToMe.add(routedItem);
+		}
 		//LogisticsPipes.log.info("Sending: "+routedItem.getIDStack().getItem().getFriendlyName());
 	}
 
 	public void notifyOfReroute(ItemRoutingInformation routedItem) {
 		inTransitToMe.remove(routedItem);
+	}
+
+	/**
+	 * Something on its way here, or waiting to be sent here, has been loaded with the world.
+	 */
+	public void notifyOfRestored(ItemRoutingInformation routedItem, boolean travelling) {
+		if (travelling) {
+			notifyOfSend(routedItem);
+		}
+		if (routedItem.transportMode == IRoutedItem.TransportMode.Active) {
+			expectAgain(routedItem.getItem(), routedItem.targetInfo);
+		}
+	}
+
+	/**
+	 * Something this pipe ordered before the world was saved is still going to come. Without knowing that,
+	 * it would order it a second time.
+	 */
+	public void expectAgain(ItemIdentifierStack item, @Nullable IAdditionalTargetInformation info) {
+		if (this instanceof IRequireReliableTransport requester) {
+			requester.itemExpected(item, info);
+		}
+		if (this instanceof IRequireReliableFluidTransport requester && item.getItem().isFluidContainer()) {
+			FluidIdentifierStack liquid = SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(item, LPRegistries.access());
+			if (liquid != null) {
+				requester.liquidExpected(liquid.getFluid(), liquid.getAmount());
+			}
+		}
+	}
+
+	/**
+	 * Whether there is anything under way that has to be saved: things to send, or orders to fill.
+	 */
+	public boolean hasWorkToSave() {
+		return !sendQueue.isEmpty() || (orderItemManager != null && orderItemManager.hasOrdersToSave());
 	}
 
 	//When Recreating the Item from the TE version we have the same hashCode but a different instance so we need to refresh this
@@ -458,6 +502,13 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 
 		ignoreDisableUpdateEntity();
 		initialInit = false;
+		if (!getWorld().isClientSide()) {
+			for (Triplet<IRoutedItem, Direction, ItemSendMode> waiting : sendQueue) {
+				if (waiting.getValue1() instanceof LPTravelingItemServer item) {
+					item.announceAfterLoading(false);
+				}
+			}
+		}
 		if (!sendQueue.isEmpty()) {
             switch (getItemSendMode()) {
                 case Normal -> {
@@ -601,11 +652,14 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 	public final void onBlockRemoval() {
 		try {
 			onAllowedRemoval();
+			for (Triplet<IRoutedItem, Direction, ItemSendMode> waiting : sendQueue) {
+				transport.dropOnRemoval(waiting.getValue1().getItemIdentifierStack());
+			}
+			sendQueue.clear();
 			super.onBlockRemoval();
 			//Just in case
 			CoreRoutedPipe.pipecount = Math.max(CoreRoutedPipe.pipecount - 1, 0);
 
-            transport.dropBuffer();
             getOriginalUpgradeManager().dropUpgrades();
 		} catch (Exception e) {
 			LogisticsPipes.LOG.error("Exception during pipe teardown at ({}, {}, {})", getX(), getY(), getZ(), e);
@@ -763,11 +817,13 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 		nbttagcompound.putLong("stat_lifetime_received", stat_lifetime_received);
 		nbttagcompound.putLong("stat_lifetime_relayed", stat_lifetime_relayed);
 		if (getLogisticsModule() != null) {
-			getLogisticsModule().writeToNBT(nbttagcompound, provider);
+			SafeNbt.part(() -> "the module of " + this, () -> getLogisticsModule().writeToNBT(nbttagcompound, provider));
 		}
-		CompoundTag upgradeNBT = new CompoundTag();
-		upgradeManager.writeToNBT(upgradeNBT, provider);
-		nbttagcompound.put("upgradeManager", upgradeNBT);
+		SafeNbt.part(() -> "the upgrades of " + this, () -> {
+			CompoundTag upgradeNBT = new CompoundTag();
+			upgradeManager.writeToNBT(upgradeNBT, provider);
+			nbttagcompound.put("upgradeManager", upgradeNBT);
+		});
 
 		CompoundTag powerNBT = new CompoundTag();
 		powerHandler.writeToNBT(powerNBT);
@@ -776,18 +832,20 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 		}
 
 		if (orderItemManager != null) {
-			orderItemManager.writeToNBT(nbttagcompound, provider);
+			SafeNbt.part(() -> "the orders of " + this, () -> orderItemManager.writeToNBT(nbttagcompound, provider));
 		}
 
 		ListTag sendqueue = new ListTag();
 		for (Triplet<IRoutedItem, Direction, ItemSendMode> p : sendQueue) {
-			CompoundTag tagentry = new CompoundTag();
-			CompoundTag tagentityitem = new CompoundTag();
-			p.getValue1().writeToNBT(tagentityitem, provider);
-			tagentry.put("entityitem", tagentityitem);
-			tagentry.putByte("from", (byte) (p.getValue2().ordinal()));
-			tagentry.putByte("mode", (byte) (p.getValue3().ordinal()));
-			sendqueue.add(tagentry);
+			SafeNbt.part(() -> "something to be sent from " + this, () -> {
+				CompoundTag tagentry = new CompoundTag();
+				CompoundTag tagentityitem = new CompoundTag();
+				p.getValue1().writeToNBT(tagentityitem, provider);
+				tagentry.put("entityitem", tagentityitem);
+				tagentry.putByte("from", (byte) (p.getValue2().ordinal()));
+				tagentry.putByte("mode", (byte) (p.getValue3().ordinal()));
+				sendqueue.add(tagentry);
+			});
 		}
 		nbttagcompound.put("sendqueue", sendqueue);
 
@@ -846,34 +904,43 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 		stat_lifetime_received = nbttagcompound.getLong("stat_lifetime_received");
 		stat_lifetime_relayed = nbttagcompound.getLong("stat_lifetime_relayed");
 		if (getLogisticsModule() != null) {
-			getLogisticsModule().readFromNBT(nbttagcompound, provider);
+			SafeNbt.part(() -> "the module of " + this, () -> getLogisticsModule().readFromNBT(nbttagcompound, provider));
 		}
-		upgradeManager.readFromNBT(nbttagcompound.getCompound("upgradeManager"), provider);
+		SafeNbt.part(() -> "the upgrades of " + this,
+				() -> upgradeManager.readFromNBT(nbttagcompound.getCompound("upgradeManager"), provider));
 		powerHandler.readFromNBT(nbttagcompound.getCompound("powerHandler"));
 
-		getItemOrderManager().readFromNBT(nbttagcompound, provider);
+		SafeNbt.part(() -> "the orders of " + this, () -> getItemOrderManager().readFromNBT(nbttagcompound, provider));
 
 		sendQueue.clear();
-		ListTag sendqueue = nbttagcompound.getList("sendqueue", nbttagcompound.getId());
+		ListTag sendqueue = nbttagcompound.getList("sendqueue", Tag.TAG_COMPOUND);
 		for (int i = 0; i < sendqueue.size(); i++) {
 			CompoundTag tagentry = sendqueue.getCompound(i);
-			CompoundTag tagentityitem = tagentry.getCompound("entityitem");
-			LPTravelingItemServer item = new LPTravelingItemServer(tagentityitem);
-			Direction from = Direction.values()[tagentry.getByte("from")];
-			ItemSendMode mode = ItemSendMode.values()[tagentry.getByte("mode")];
-			sendQueue.add(new Triplet<>(item, from, mode));
+			SafeNbt.part(() -> "something to be sent from " + this, () -> {
+				LPTravelingItemServer item = new LPTravelingItemServer(tagentry.getCompound("entityitem"), provider);
+				if (item.isCorrupted()) {
+					return;
+				}
+				Direction from = Direction.values()[tagentry.getByte("from")];
+				ItemSendMode mode = ItemSendMode.values()[tagentry.getByte("mode")];
+				sendQueue.add(new Triplet<>(item, from, mode));
+			});
 		}
 		for (int i = 0; i < 6; i++) {
 			if (nbttagcompound.getBoolean("PipeSign_" + i)) {
-				int type = nbttagcompound.getInt("PipeSign_" + i + "_type");
-				Class<? extends IPipeSign> typeClass = ItemPipeSignCreator.signTypes.get(type);
-				try {
-					signItem[i] = typeClass.newInstance();
-					signItem[i].init(this, DirectionUtil.getOrientation(i));
-					signItem[i].readFromNBT(nbttagcompound.getCompound("PipeSign_" + i + "_tags"), provider);
-				} catch (InstantiationException | IllegalAccessException e) {
-					throw new RuntimeException(e);
-				}
+				int side = i;
+				SafeNbt.part(() -> "a sign on " + this, () -> {
+					int type = nbttagcompound.getInt("PipeSign_" + side + "_type");
+					IPipeSign sign;
+					try {
+						sign = ItemPipeSignCreator.signTypes.get(type).newInstance();
+					} catch (InstantiationException | IllegalAccessException e) {
+						throw new IllegalStateException(e);
+					}
+					sign.init(this, DirectionUtil.getOrientation(side));
+					signItem[side] = sign;
+					sign.readFromNBT(nbttagcompound.getCompound("PipeSign_" + side + "_tags"), provider);
+				});
 			}
 		}
 

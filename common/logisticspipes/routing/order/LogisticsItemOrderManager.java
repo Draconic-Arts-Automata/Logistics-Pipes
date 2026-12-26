@@ -141,6 +141,10 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 
 	/* Kept across a reload */
 
+	public boolean hasOrdersToSave() {
+		return !orders.isEmpty() || !savedOrders.pending().isEmpty();
+	}
+
 	public void writeToNBT(CompoundTag tag, HolderLookup.Provider provider) {
 		List<SavedItemOrder> toSave = new ArrayList<>(savedOrders.pending());
 		for (LogisticsItemOrder order : orders) {
@@ -195,6 +199,9 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 		}
 		orders.addLast(order);
 		listen();
+		if (destination instanceof CoreRoutedPipe pipe) {
+			pipe.expectAgain(new ItemIdentifierStack(saved.item(), saved.amount()), info);
+		}
 		return true;
 	}
 

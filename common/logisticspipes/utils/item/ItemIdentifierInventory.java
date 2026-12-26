@@ -8,6 +8,7 @@
 
 package logisticspipes.utils.item;
 
+import logisticspipes.utils.SafeNbt;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -117,6 +118,10 @@ public class ItemIdentifierInventory
 
 	public static void dropItems(Level level, ItemStack stack, int i, int j, int k) {
 		if (stack.isEmpty()) return;
+		// Minecraft does not save an item entity with more than a full stack.
+		while (stack.getCount() > stack.getMaxStackSize()) {
+			dropItems(level, stack.split(stack.getMaxStackSize()), i, j, k);
+		}
 		float f1 = 0.7F;
 		double d = (level.getRandom().nextFloat() * f1) + (1.0F - f1) * 0.5D;
 		double d1 = (level.getRandom().nextFloat() * f1) + (1.0F - f1) * 0.5D;
@@ -232,11 +237,13 @@ public class ItemIdentifierInventory
 			CompoundTag compoundTag = listtag.getCompound(j);
 			int index = compoundTag.getInt("index");
 			if (index >= 0 && index < contents.length) {
-				ItemStack stack = ItemStackLoader.loadAndFixItemStackFromNBT(compoundTag, provider);
-				ItemIdentifierStack itemstack = ItemIdentifierStack.getFromStack(stack);
-				if (isValidStack(itemstack)) {
-					contents[index] = itemstack;
-				}
+				SafeNbt.part(() -> "slot " + index + " of " + name, () -> {
+					ItemStack stack = ItemStackLoader.loadAndFixItemStackFromNBT(compoundTag, provider);
+					ItemIdentifierStack itemstack = ItemIdentifierStack.getFromStack(stack);
+					if (isValidStack(itemstack)) {
+						contents[index] = itemstack;
+					}
+				});
 			} else {
 				LogisticsPipes.LOG.error("SimpleInventory: java.lang.ArrayIndexOutOfBoundsException: " + index + " of "
 						+ contents.length);
@@ -256,7 +263,9 @@ public class ItemIdentifierInventory
 			if (contents[i] != null && contents[i].getStackSize() > 0) {
 				CompoundTag stackTag = new CompoundTag();
 				stackTag.putInt("index", i);
-				listTag.add(contents[i].makeNormalStack().save(provider, stackTag));
+				ItemStack stack = contents[i].makeNormalStack();
+				SafeNbt.part(() -> "slot " + stackTag.getInt("index") + " of " + name,
+						() -> listTag.add(ItemStackLoader.save(stack, provider, stackTag)));
 			}
 		}
 		tag.put(prefix + "items", listTag);

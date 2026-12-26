@@ -8,7 +8,6 @@ import logisticspipes.utils.item.ItemIdentifier;
 import lombok.Getter;
 import lombok.Setter;
 
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
 import network.rs485.logisticspipes.util.LPDataInput;
 import network.rs485.logisticspipes.util.LPDataOutput;
@@ -35,7 +34,7 @@ public class UpdateName extends ModernPacket {
 
 	@Override
 	public void processPacket(Player player) {
-		if (player instanceof LocalPlayer) {
+		if (MainProxy.isClient(player.level())) {
 			MainProxy.sendPacketToServer(PacketHandler.getPacket(UpdateName.class).setIdent(getIdent()).setName(getIdent().getFriendlyName()));
 		} else {
 			MainProxy.getProxy(false).updateNames(getIdent(), getName());

@@ -1,5 +1,6 @@
 package logisticspipes.transport;
 
+import logisticspipes.proxy.LPRegistries;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -11,7 +12,6 @@ import javax.annotation.Nullable;
 import logisticspipes.interfaces.routing.IAdditionalTargetInformation;
 import logisticspipes.interfaces.routing.IRequireReliableFluidTransport;
 import logisticspipes.interfaces.routing.IRequireReliableTransport;
-import logisticspipes.world.item.LogisticsFluidContainer;
 import logisticspipes.logisticspipes.IRoutedItem;
 import logisticspipes.pipes.basic.CoreRoutedPipe;
 import logisticspipes.pipes.basic.LogisticsTileGenericPipe;
@@ -23,6 +23,7 @@ import logisticspipes.routing.order.IDistanceTracker;
 import logisticspipes.utils.DirectionUtil;
 import logisticspipes.utils.FluidIdentifierStack;
 import logisticspipes.utils.SlidingWindowBitSet;
+import logisticspipes.utils.item.ItemIdentifierInventory;
 import logisticspipes.utils.item.ItemIdentifierStack;
 import logisticspipes.utils.tuples.Pair;
 import lombok.Getter;
@@ -31,6 +32,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import network.rs485.logisticspipes.world.CoordinateUtils;
@@ -170,6 +172,11 @@ public abstract class LPTravelingItem {
 		@Getter
 		private ItemRoutingInformation info;
 
+		/**
+		 * Loaded with the world, and the pipe it goes to has not been told yet.
+		 */
+		private boolean restored = false;
+
 		public LPTravelingItemServer(ItemIdentifierStack stack) {
 			super();
 			info = new ItemRoutingInformation();
@@ -181,10 +188,33 @@ public abstract class LPTravelingItem {
 			this.info = info;
 		}
 
-		public LPTravelingItemServer(CompoundTag data) {
+		public LPTravelingItemServer(CompoundTag data, HolderLookup.Provider provider) {
 			super();
 			info = new ItemRoutingInformation();
-			readFromNBT(data, getContainer().getLevel().registryAccess());
+			readFromNBT(data, provider);
+			restored = info.destinationUUID != null;
+		}
+
+		/**
+		 * After loading, tells the pipe this goes to that it is still on its way, once that pipe is there.
+		 *
+		 * @param travelling false while it waits to be sent
+		 */
+		public void announceAfterLoading(boolean travelling) {
+			if (!restored) {
+				return;
+			}
+			if (info.destinationUUID == null) {
+				restored = false;
+				return;
+			}
+			checkIDFromUUID();
+			IRouter destination = SimpleServiceLocator.routerManager.getRouter(info.destinationint);
+			CoreRoutedPipe pipe = destination == null ? null : destination.getCachedPipe();
+			if (pipe != null) {
+				restored = false;
+				pipe.notifyOfRestored(info, travelling);
+			}
 		}
 
 		@Override
@@ -234,11 +264,6 @@ public abstract class LPTravelingItem {
 					return null;
 				}
 
-				if (getItemIdentifierStack().makeNormalStack().getItem() instanceof LogisticsFluidContainer) {
-					itemWasLost();
-					return null;
-				}
-
 				@Nullable Direction exitdirection = output;
 				if (exitdirection == null) {
 					exitdirection = input;
@@ -266,7 +291,12 @@ public abstract class LPTravelingItem {
 				DoubleCoordinates motion = new DoubleCoordinates(0, 0, 0);
 				CoordinateUtils.add(motion, exitdirection, getSpeed() * 2.0);
 
-				ItemEntity entityitem = new ItemEntity(level, position.getXCoord(), position.getYCoord(), position.getZCoord(), getItemIdentifierStack().makeNormalStack());
+				ItemStack stack = getItemIdentifierStack().makeNormalStack();
+				if (stack.getCount() > stack.getMaxStackSize()) {
+					// Minecraft does not save an item entity with more than a full stack.
+					ItemIdentifierInventory.dropItems(level, stack.split(stack.getCount() - stack.getMaxStackSize()), container.getBlockPos());
+				}
+				ItemEntity entityitem = new ItemEntity(level, position.getXCoord(), position.getYCoord(), position.getZCoord(), stack);
 
 				//uniformly distributed in -0.005 .. 0.01 to increase bias toward smaller values
 				float f3 = level.getRandom().nextFloat() * 0.015F - 0.005F;
@@ -313,8 +343,10 @@ public abstract class LPTravelingItem {
 					}
 					if (destinationRouter.getPipe() instanceof IRequireReliableFluidTransport) {
 						if (info.getItem().getItem().isFluidContainer()) {
-							FluidIdentifierStack liquid = SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(info.getItem(), getContainer().getLevel().registryAccess());
-							((IRequireReliableFluidTransport) destinationRouter.getPipe()).liquidLost(liquid.getFluid(), liquid.getAmount());
+							FluidIdentifierStack liquid = SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(info.getItem(), LPRegistries.access());
+							if (liquid != null) {
+								((IRequireReliableFluidTransport) destinationRouter.getPipe()).liquidLost(liquid.getFluid(), liquid.getAmount());
+							}
 						}
 					}
 				}

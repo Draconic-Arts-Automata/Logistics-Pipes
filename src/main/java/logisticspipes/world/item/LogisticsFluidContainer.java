@@ -1,8 +1,13 @@
 package logisticspipes.world.item;
 
+import logisticspipes.proxy.LPRegistries;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.InteractionResult;
+import logisticspipes.pipes.PipeFluidUtil;
+import logisticspipes.interfaces.ITankUtil;
 import java.util.List;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -27,9 +32,41 @@ public class LogisticsFluidContainer extends LogisticsItem implements IItemAdvan
         return false;
     }
 
+    /**
+     * A filled one drops from a broken pipe. An empty one is of no use to anybody.
+     */
     @Override
     public boolean canExistInWorld(ItemStack stack) {
-        return false;
+        return FluidIdentifier.get(stack) != null;
+    }
+
+    /**
+     * Empties the container into the tank it is used on, as far as there is room. It is used up when it
+     * is empty.
+     */
+    @Override
+    public InteractionResult useOn(UseOnContext context) {
+        Level level = context.getLevel();
+        ITankUtil tank = PipeFluidUtil.INSTANCE.getTankUtilForTE(level.getBlockEntity(context.getClickedPos()),
+            context.getClickedFace());
+        FluidIdentifierStack content = SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(
+            ItemIdentifierStack.getFromStack(context.getItemInHand()), level.registryAccess());
+        if (tank == null || content == null) {
+            return super.useOn(context);
+        }
+        if (!level.isClientSide) {
+            int filled = tank.fill(content, true);
+            if (filled > 0) {
+                content.lowerAmount(filled);
+                if (content.getAmount() > 0) {
+                    context.getItemInHand().applyComponents(SimpleServiceLocator.logisticsFluidManager
+                        .getFluidContainer(content, level.registryAccess()).makeNormalStack().getComponentsPatch());
+                } else {
+                    context.getItemInHand().shrink(1);
+                }
+            }
+        }
+        return InteractionResult.sidedSuccess(level.isClientSide);
     }
 
     /**
@@ -47,7 +84,7 @@ public class LogisticsFluidContainer extends LogisticsItem implements IItemAdvan
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
         if (Screen.hasShiftDown()) {
             FluidIdentifierStack fluidStack = SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(
-                ItemIdentifierStack.getFromStack(stack), Minecraft.getInstance().level.registryAccess());
+                ItemIdentifierStack.getFromStack(stack), LPRegistries.access());
             if (fluidStack != null) {
                 tooltipComponents.add(
                     Component.literal("Type:  " + fluidStack.makeFluidStack().getHoverName().getString()));

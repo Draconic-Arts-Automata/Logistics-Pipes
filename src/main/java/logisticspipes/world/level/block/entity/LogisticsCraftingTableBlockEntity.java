@@ -1,12 +1,12 @@
 package logisticspipes.world.level.block.entity;
 
+import logisticspipes.proxy.LPRegistries;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Objects;
 import javax.annotation.Nullable;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -72,18 +72,6 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
         matrix.addListener(this);
     }
 
-    @Nullable
-    private HolderLookup.Provider getProvider() {
-        if (getWorld() != null) {
-            return getWorld().registryAccess();
-        }
-        var level = Minecraft.getInstance().level;
-        if (level != null) {
-            return level.registryAccess();
-        }
-        return null;
-    }
-
     public void cacheRecipe() {
         ItemIdentifier oldTargetType = targetType;
         cache = null;
@@ -95,15 +83,13 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
         List<RecipeHolder<CraftingRecipe>> list = new ArrayList<>();
         CraftingInput craftingInput = CraftingInput.of(3, 3, craftInv.getItems());
         for (RecipeHolder<CraftingRecipe> holder : CraftingUtil.getRecipeList()) {
-            CraftingRecipe recipe = holder.value();
-
-            if (recipe.matches(craftingInput, getWorld())) {
+            if (CraftingUtil.matches(holder, craftingInput, getWorld())) {
                 list.add(holder);
             }
         }
         if (list.size() == 1) {
             cache = list.getFirst();
-            resultInv.setItem(0, cache.value().assemble(craftingInput, getProvider()));
+            resultInv.setItem(0, CraftingUtil.assemble(cache, craftingInput));
             targetType = null;
         } else if (list.size() > 1) {
             if (targetType != null) {
@@ -113,7 +99,7 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
                         craftInv.setItem(i, matrix.getItem(i));
                     }
                     craftingInput = CraftingInput.of(3, 3, craftInv.getItems());
-                    ItemStack result = recipe.value().assemble(craftingInput, getProvider());
+                    ItemStack result = CraftingUtil.assemble(recipe, craftingInput);
                     if (!result.isEmpty() && targetType.equals(ItemIdentifier.get(result))) {
                         resultInv.setItem(0, result);
                         cache = recipe;
@@ -123,7 +109,7 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
             }
             if (cache == null) {
                 for (RecipeHolder<CraftingRecipe> r : list) {
-                    ItemStack result = r.value().assemble(craftingInput, getProvider());
+                    ItemStack result = CraftingUtil.assemble(r, craftingInput);
                     if (!result.isEmpty()) {
                         cache = r;
                         resultInv.setItem(0, result);
@@ -158,7 +144,7 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
         CraftingInput craftingInput = CraftingInput.of(3, 3, craftInv.getItems());
         List<RecipeHolder<CraftingRecipe>> list = new ArrayList<>();
         for (RecipeHolder<CraftingRecipe> r : CraftingUtil.getRecipeList()) {
-            if (r.value().matches(craftingInput, getWorld())) {
+            if (CraftingUtil.matches(r, craftingInput, getWorld())) {
                 list.add(r);
             }
         }
@@ -177,7 +163,7 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
                 }
                 craftingInput = CraftingInput.of(3, 3, craftInv.getItems());
                 if (targetType != null && targetType.equals(
-                    ItemIdentifier.get(recipe.value().assemble(craftingInput, getProvider())))) {
+                    ItemIdentifier.get(CraftingUtil.assemble(recipe, craftingInput)))) {
                     if (down) {
                         found = true;
                     } else {
@@ -203,7 +189,7 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
             craftingInput = CraftingInput.of(3, 3, craftInv.getItems());
 
             if (cache != null) {
-                targetType = ItemIdentifier.get(cache.value().assemble(craftingInput, getProvider()));
+                targetType = ItemIdentifier.get(CraftingUtil.assemble(cache, craftingInput));
             }
         }
 
@@ -274,14 +260,14 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
         CraftingInput craftingInput = CraftingInput.of(3, 3, crafter.getItems());
         RecipeHolder<CraftingRecipe> recipe = cache;
         final ItemIdentifierStack outStack = Objects.requireNonNull(resultInv.getIDStackInSlot(0));
-        if (!recipe.value().matches(craftingInput, getWorld())) {
+        if (!CraftingUtil.matches(recipe, craftingInput, getWorld())) {
             if (isFuzzy && outputFuzzy().nextSetBit(0) != -1) {
                 recipe = null;
                 for (RecipeHolder<CraftingRecipe> r : CraftingUtil.getRecipeList()) {
 
-                    if (r.value().matches(craftingInput, getWorld()) && FuzzyUtil.INSTANCE
+                    if (CraftingUtil.matches(r, craftingInput, getWorld()) && FuzzyUtil.INSTANCE
                         .fuzzyMatches(FuzzyUtil.INSTANCE.getter(outputFuzzy()), outStack.getItem(),
-                            ItemIdentifier.get(r.value().getResultItem(getProvider())))) {
+                            ItemIdentifier.get(r.value().getResultItem(LPRegistries.access())))) {
                         recipe = r;
                         break;
                     }
@@ -293,7 +279,7 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
                 return ItemStack.EMPTY; //Fix MystCraft
             }
         }
-        ItemStack result = recipe.value().assemble(craftingInput, getProvider());
+        ItemStack result = CraftingUtil.assemble(recipe, craftingInput);
         if (result.isEmpty()) {
             return ItemStack.EMPTY;
         }
@@ -325,7 +311,14 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
             }
         }
         craftingInput = CraftingInput.of(3, 3, crafter.getItems());
-        result = recipe.value().assemble(craftingInput, getWorld().registryAccess());
+        result = CraftingUtil.assemble(recipe, craftingInput);
+        setChanged();
+        if (result.isEmpty()) {
+            for (ItemStack ingredient : crafter.getItems()) {
+                giveBack(ingredient);
+            }
+            return ItemStack.EMPTY;
+        }
         if (fake == null) {
             fake = MainProxy.getFakePlayer(getWorld());
         }
@@ -335,24 +328,23 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
         for (int i = 0; i < remaining.size(); i++) {
             ItemStack left = remaining.get(i);
             crafter.setItem(i, ItemStack.EMPTY);
-            if (!left.isEmpty()) {
-                left.setCount(inv.addCompressed(left, false));
-                if (left.getCount() > 0) {
-                    ItemIdentifierInventory.dropItems(level, left, getBlockPos());
-                }
-            }
+            giveBack(left);
         }
         for (int i = 0; i < fake.getInventory().getContainerSize(); i++) {
             ItemStack left = fake.getInventory().getItem(i);
             fake.getInventory().setItem(i, ItemStack.EMPTY);
-            if (!left.isEmpty()) {
-                left.setCount(inv.addCompressed(left, false));
-                if (left.getCount() > 0) {
-                    ItemIdentifierInventory.dropItems(level, left, getBlockPos());
-                }
-            }
+            giveBack(left);
         }
         return result;
+    }
+
+    private void giveBack(ItemStack stack) {
+        if (!stack.isEmpty()) {
+            stack.setCount(inv.addCompressed(stack, false));
+            if (stack.getCount() > 0) {
+                ItemIdentifierInventory.dropItems(level, stack, getBlockPos());
+            }
+        }
     }
 
     @Override
@@ -383,6 +375,8 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
         super.loadAdditional(tag, registries);
         inv.readFromNBT(tag, registries, "inv_");
         matrix.readFromNBT(tag, registries, "matrix_");
+        // Found again once there is a level.
+        cache = null;
         if (tag.contains("placedBy")) {
             String name = tag.getString("placedBy");
             placedBy = PlayerIdentifier.convertFromUsername(name);
@@ -394,6 +388,17 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
             targetType = ItemIdentifier
                 .get(ItemStackLoader.loadAndFixItemStackFromNBT(tag.getCompound("targetType"), registries));
         }
+        if (getWorld() != null) {
+            cacheRecipe();
+        }
+    }
+
+    /**
+     * Recipes are looked up here and not while loading, when there is no level yet.
+     */
+    @Override
+    public void onLoad() {
+        super.onLoad();
         cacheRecipe();
     }
 
@@ -408,7 +413,7 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
         fuzzyFlags.writeToNBT(tag, registries);
         if (targetType != null) {
             CompoundTag type = new CompoundTag();
-            tag.put("targetType", targetType.makeNormalStack(1).save(registries, type));
+            tag.put("targetType", ItemStackLoader.save(targetType.makeNormalStack(1), registries, type));
         } else {
             tag.remove("targetType");
         }
@@ -436,17 +441,22 @@ public class LogisticsCraftingTableBlockEntity extends LogisticsSolidBlockEntity
 
     @Override
     public ItemStack removeItem(int i, int j) {
-        return inv.removeItem(i, j);
+        ItemStack removed = inv.removeItem(i, j);
+        setChanged();
+        return removed;
     }
 
     @Override
     public ItemStack removeItemNoUpdate(int i) {
-        return inv.removeItemNoUpdate(i);
+        ItemStack removed = inv.removeItemNoUpdate(i);
+        setChanged();
+        return removed;
     }
 
     @Override
     public void setItem(int i, ItemStack itemstack) {
         inv.setItem(i, itemstack);
+        setChanged();
     }
 
     @Override
