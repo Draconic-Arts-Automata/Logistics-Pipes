@@ -46,3 +46,11 @@ Radioactive Waste Barrel does not.
 - Import of the fluids of a recipe from a machine: they are put into the slots by hand or from JEI.
 - A machine with two tanks of the same fluid counts as one store.
 - A fluid ingredient still needs a Fluid Satellite Pipe; the crafting pipe only takes fluids out.
+- A Sneaky Upgrade does not change the side of a tank that the crafting pipe takes from.
+- An AE2 pattern of the player's own that uses a radioactive chemical to make an item is left to AE2.
+- Chemical storage of other mods, such as Mekanism's QIO, is not read.
+
+## Tests
+
+`FluidProductTests`, `AE2FluidTests`, `AE2ChemicalTests` and the product tests in `ChemicalTests`. Run
+`gradlew runGameTestServer` three times: as it is, with `-PwithoutAppMek`, and with `-PwithoutMekanism`.

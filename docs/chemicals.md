@@ -67,12 +67,12 @@ case the pipe holds on to it.
 Which blocks accept radioactive chemicals is decided by Mekanism: a Chemical Tank refuses them and a
 Radioactive Waste Barrel accepts them.
 
-## Left out
+## Crafting and AE2
 
-- Fluids and chemicals as the product of a crafting pipe.
-- Chemicals in AE2 storage through Applied Mekanistics.
+Chemicals as the product of a crafting pipe, AE2 crafting and AE2 storage through Applied Mekanistics came with
+0.0.1.8, see [ae2-fluids.md](ae2-fluids.md).
 
 ## Tests
 
 `gradlew runGameTestServer` runs the chemical tests with Mekanism in place. With `-PwithoutMekanism` the same
-command leaves Mekanism out, which shows that the mod loads and works without it.
+command leaves Mekanism out, which shows that the mod loads and works without it. `-PwithoutAppMek` leaves out Applied Mekanistics only.
