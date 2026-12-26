@@ -5,7 +5,9 @@ import java.util.Set;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -114,6 +116,18 @@ public final class LPTestBlocks {
 
         public TankBlockEntity(BlockPos pos, BlockState state) {
             super(TANK_ENTITY.get(), pos, state);
+        }
+
+        @Override
+        protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+            super.saveAdditional(tag, registries);
+            tag.put("tank", tank.writeToNBT(registries, new CompoundTag()));
+        }
+
+        @Override
+        protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+            super.loadAdditional(tag, registries);
+            tank.readFromNBT(registries, tag.getCompound("tank"));
         }
 
         /**

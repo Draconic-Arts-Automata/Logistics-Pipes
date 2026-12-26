@@ -15,4 +15,9 @@ public interface IRequireReliableTransport {
 
 	void itemArrived(ItemIdentifierStack item, IAdditionalTargetInformation info);
 
+	/**
+	 * Something ordered before the world was saved is still going to come.
+	 */
+	default void itemExpected(ItemIdentifierStack item, IAdditionalTargetInformation info) {}
+
 }

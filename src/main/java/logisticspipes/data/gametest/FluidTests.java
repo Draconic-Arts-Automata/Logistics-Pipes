@@ -544,32 +544,32 @@ public final class FluidTests {
 
     /* Helpers */
 
-    private static PipeItemsBasicLogistics placeBasicPipe(GameTestHelper helper, BlockPos pos) {
+    static PipeItemsBasicLogistics placeBasicPipe(GameTestHelper helper, BlockPos pos) {
         return LPTestHelper.placePipe(helper, pos, new PipeItemsBasicLogistics(LPItems.PIPE_BASIC.get()));
     }
 
-    private static PipeFluidProvider placeProvider(GameTestHelper helper, BlockPos pos) {
+    static PipeFluidProvider placeProvider(GameTestHelper helper, BlockPos pos) {
         return LPTestHelper.placePipe(helper, pos, new PipeFluidProvider(LPItems.PIPE_FLUID_PROVIDER.get()));
     }
 
-    private static PipeFluidRequestLogistics placeRequester(GameTestHelper helper, BlockPos pos) {
+    static PipeFluidRequestLogistics placeRequester(GameTestHelper helper, BlockPos pos) {
         return LPTestHelper.placePipe(helper, pos, new PipeFluidRequestLogistics(LPItems.PIPE_FLUID_REQUEST.get()));
     }
 
-    private static PipeFluidBasic placeSink(GameTestHelper helper, BlockPos pos, Fluid fluid) {
+    static PipeFluidBasic placeSink(GameTestHelper helper, BlockPos pos, Fluid fluid) {
         return placeSink(helper, pos, new PipeFluidBasic(LPItems.PIPE_FLUID_BASIC.get()), fluid);
     }
 
-    private static <T extends FluidSinkPipe> T placeSink(GameTestHelper helper, BlockPos pos, T pipe, Fluid fluid) {
+    static <T extends FluidSinkPipe> T placeSink(GameTestHelper helper, BlockPos pos, T pipe, Fluid fluid) {
         LPTestHelper.placePipe(helper, pos, pipe).getSinkInv().setItem(0, LPTestHelper.fluidItem(fluid));
         return pipe;
     }
 
-    private static PipeFluidTransportLogistics transport(CoreRoutedPipe pipe) {
+    static PipeFluidTransportLogistics transport(CoreRoutedPipe pipe) {
         return (PipeFluidTransportLogistics) pipe.transport;
     }
 
-    private static void assertSinks(GameTestHelper helper, FluidSinkPipe pipe, int slot, Fluid fluid) {
+    static void assertSinks(GameTestHelper helper, FluidSinkPipe pipe, int slot, Fluid fluid) {
         FluidIdentifier set = FluidIdentifier.get(pipe.getSinkInv().getItem(slot));
         helper.assertTrue(FluidIdentifier.get(fluid).equals(set), "Slot " + slot + " is set to " + set);
     }
@@ -577,7 +577,7 @@ public final class FluidTests {
     /**
      * Fails until {@code requester} can be given {@code fluid} by {@code provider}.
      */
-    private static void assertProvides(CoreRoutedPipe requester, CoreRoutedPipe provider, Fluid fluid) {
+    static void assertProvides(CoreRoutedPipe requester, CoreRoutedPipe provider, Fluid fluid) {
         LPTestHelper.assertRouted(requester, provider);
         LPTestHelper.assertPowered(requester);
         LPTestHelper.assertPowered(provider);

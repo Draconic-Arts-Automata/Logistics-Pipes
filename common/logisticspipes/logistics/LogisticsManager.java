@@ -7,6 +7,8 @@
 
 package logisticspipes.logistics;
 
+import logisticspipes.utils.FluidIdentifierStack;
+import logisticspipes.proxy.LPRegistries;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
@@ -189,8 +191,9 @@ public class LogisticsManager implements ILogisticsManager {
 		Collections.sort(validDestinations);
 		final ItemStack stack = itemIdStack.makeNormalStack();
 		if (stack.getItem() instanceof LogisticsFluidContainer) {
-			Pair<Integer, FluidSinkReply> bestReply = SimpleServiceLocator.logisticsFluidManager.getBestReply(SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(itemIdStack, Minecraft.getInstance().level.registryAccess()), sourceRouter, item.getJamList());
-			if (bestReply != null) {
+			FluidIdentifierStack fluid = SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(itemIdStack, LPRegistries.access());
+			Pair<Integer, FluidSinkReply> bestReply = fluid == null ? null : SimpleServiceLocator.logisticsFluidManager.getBestReply(fluid, sourceRouter, item.getJamList());
+			if (bestReply != null && bestReply.getValue2().sinkAmount >= fluid.getAmount()) {
 				item.setDestination(bestReply.getValue1());
 			}
 		} else {

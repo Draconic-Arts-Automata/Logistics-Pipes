@@ -75,7 +75,7 @@ abstract class FluidSinkPipe(
                 continue
             }
             val onTheWay: Int = this.countOnRoute(stack.fluid)
-            var freeSpace = -onTheWay.toLong()
+            var freeSpace = -onTheWay.toLong() - transport.getWaitingAmount(stack.fluid)
             for (pair in getAdjacentTanks(true)) {
                 val dir = pair.component1().direction
                 val tank = (transport as PipeFluidTransportLogistics).getIFluidHandler(dir)

@@ -1,6 +1,5 @@
 package logisticspipes.world.item;
 
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -59,8 +58,5 @@ public class ItemHUDArmor extends ArmorItem implements IHUDArmor {
         return true;
     }
 
-    @Override
-    public Component getName(ItemStack itemstack) {
-        return Component.literal(I18n.get(getDescriptionId(itemstack) + ".name").trim());
-    }
+
 }

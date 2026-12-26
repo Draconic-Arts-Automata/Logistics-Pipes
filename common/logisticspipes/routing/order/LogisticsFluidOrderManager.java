@@ -1,5 +1,6 @@
 package logisticspipes.routing.order;
 
+import logisticspipes.interfaces.routing.IRequireReliableFluidTransport;
 import java.util.ArrayList;
 import java.util.List;
 import javax.annotation.Nullable;
@@ -106,6 +107,10 @@ public class LogisticsFluidOrderManager extends LogisticsOrderManager<LogisticsF
 	 * Turns the orders read back from the saved world into live ones, as the pipes they go to load.
 	 * Called on the server every tick.
 	 */
+	public boolean hasOrdersToSave() {
+		return !orders.isEmpty() || !savedOrders.pending().isEmpty();
+	}
+
 	public void restoreSavedOrders() {
 		savedOrders.restore(this::restore, pos);
 	}
@@ -118,6 +123,9 @@ public class LogisticsFluidOrderManager extends LogisticsOrderManager<LogisticsF
 		orders.addLast(new LogisticsFluidOrder(saved.fluid(), saved.amount(), destination, saved.type(),
 				saved.target().information()));
 		listen();
+		if (destination instanceof IRequireReliableFluidTransport requester) {
+			requester.liquidExpected(saved.fluid(), saved.amount());
+		}
 		return true;
 	}
 

@@ -9,4 +9,9 @@ public interface IRequireReliableFluidTransport {
 	void liquidNotInserted(FluidIdentifier item, int amount);
 
 	void liquidArrived(FluidIdentifier item, int amount);
+
+	/**
+	 * Something ordered before the world was saved is still going to come.
+	 */
+	default void liquidExpected(FluidIdentifier item, int amount) {}
 }

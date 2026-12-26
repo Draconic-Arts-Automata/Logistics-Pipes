@@ -1,5 +1,7 @@
 package logisticspipes.transport;
 
+import java.util.List;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -109,9 +111,28 @@ public class LPItemList implements Iterable<LPTravelingItem> {
 
 	void clear() {
 		items.clear();
+		toLoad.clear();
+		toAdd.clear();
+		toRemove.clear();
+	}
+
+	/**
+	 * Everything that has to be saved or dropped, which includes what was loaded and has not started to
+	 * move yet.
+	 */
+	List<LPTravelingItem> contents() {
+		List<LPTravelingItem> contents = new ArrayList<>(items.values());
+		contents.addAll(toLoad);
+		for (LPTravelingItem item : toAdd) {
+			if (!contents.contains(item)) {
+				contents.add(item);
+			}
+		}
+		contents.removeAll(toRemove);
+		return contents;
 	}
 
 	public boolean isEmpty() {
-		return items.isEmpty();
+		return items.isEmpty() && toLoad.isEmpty() && toAdd.isEmpty();
 	}
 }

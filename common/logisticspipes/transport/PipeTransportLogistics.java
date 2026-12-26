@@ -7,6 +7,13 @@
 
 package logisticspipes.transport;
 
+import logisticspipes.utils.item.ItemIdentifierInventory;
+import logisticspipes.utils.SafeNbt;
+import logisticspipes.utils.FluidSinkReply;
+import logisticspipes.utils.FluidIdentifierStack;
+import logisticspipes.utils.FluidIdentifier;
+import logisticspipes.proxy.LPRegistries;
+import logisticspipes.interfaces.routing.IRequireReliableFluidTransport;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -92,6 +99,26 @@ public class PipeTransportLogistics {
 	public final boolean isRouted;
 	public final int MAX_DESTINATION_UNREACHABLE_BUFFER = 30;
 
+	/**
+	 * How often, in ticks, a pipe looks for a place for the fluids it holds.
+	 */
+	private static final int HELD_FLUID_INTERVAL = 20;
+
+	/**
+	 * Fluids that go to any pipe that wants them.
+	 */
+	protected final HeldFluids strandedFluids = new HeldFluids();
+	/**
+	 * Fluids that have arrived here, and go into the tanks of this pipe and beside it as soon as there is
+	 * room, or to another pipe that wants them.
+	 */
+	protected final HeldFluids arrivedFluids = new HeldFluids();
+	/**
+	 * What {@link #dropAll} has collected while the pipe is taken away.
+	 */
+	private final HeldFluids fluidsToDrop = new HeldFluids();
+	private boolean hadContent = false;
+
 	public PipeTransportLogistics(boolean isRouted) {
 		this.isRouted = isRouted;
 	}
@@ -146,6 +173,14 @@ public class PipeTransportLogistics {
 	public void updateEntity() {
 		moveSolids();
 		if (MainProxy.isServer(getWorld())) {
+			for (LPTravelingItem item : items) {
+				((LPTravelingItemServer) item).announceAfterLoading(true);
+			}
+			for (Triplet<ItemIdentifierStack, Pair<Integer, Integer>, LPTravelingItemServer> buffered : itemBuffer) {
+				if (buffered.getValue3() != null) {
+					buffered.getValue3().announceAfterLoading(true);
+				}
+			}
 			if (!itemBuffer.isEmpty()) {
 				List<LPTravelingItem> toAdd = new LinkedList<>();
 				Iterator<Triplet<ItemIdentifierStack, Pair<Integer, Integer>, LPTravelingItemServer>> iterator = itemBuffer.iterator();
@@ -155,6 +190,8 @@ public class PipeTransportLogistics {
 					if (currentTimeOut > 0) {
 						next.getValue2().setValue1(currentTimeOut - 1);
 					} else if (next.getValue3() != null) {
+						// Its destination is known by the UUID alone after a reload.
+						next.getValue3().checkIDFromUUID();
 						if (getRoutedPipe().getRouter().hasRoute(next.getValue3().getDestination(), next.getValue3().getTransportMode() == TransportMode.Active, next.getValue3().getItemIdentifierStack().getItem()) || next.getValue2().getValue2() > MAX_DESTINATION_UNREACHABLE_BUFFER) {
 							next.getValue3().setBufferCounter(next.getValue2().getValue2() + 1);
 							toAdd.add(next.getValue3());
@@ -176,16 +213,189 @@ public class PipeTransportLogistics {
 				}
 			}
 			itemBuffer.sendUpdateToWaters();
+			if (getWorld().getGameTime() % HELD_FLUID_INTERVAL == 0) {
+				releaseHeldFluids();
+			}
+			// Saved whenever something is inside, and once more when the last of it has left: what has moved
+			// on must not come back after a reload.
+			boolean hasContent = hasContent();
+			if (hasContent || hadContent) {
+				getWorld().blockEntityChanged(container.getBlockPos());
+			}
+			hadContent = hasContent;
 		}
 	}
 
-	public void dropBuffer() {
-		Iterator<Triplet<ItemIdentifierStack, Pair<Integer, Integer>, LPTravelingItemServer>> iterator = itemBuffer.iterator();
-		while (iterator.hasNext()) {
-			ItemIdentifierStack next = iterator.next().getValue1();
-			MainProxy.dropItems(getWorld(), next.makeNormalStack(), getPipe().getX(), getPipe().getY(), getPipe().getZ());
-			iterator.remove();
+	/**
+	 * Whether anything is inside the pipe that has to be saved with it.
+	 */
+	protected boolean hasContent() {
+		return !items.isEmpty() || !itemBuffer.isEmpty() || !strandedFluids.isEmpty() || !arrivedFluids.isEmpty()
+				|| (isRouted && getRoutedPipe().hasWorkToSave());
+	}
+
+	/* Fluids without a place to go */
+
+	/**
+	 * How much of {@code fluid} is waiting here for room in the tanks of this pipe.
+	 */
+	public int getWaitingAmount(FluidIdentifier fluid) {
+		return arrivedFluids.amount(fluid);
+	}
+
+	/**
+	 * How much of {@code fluid} this pipe holds because no pipe wants it.
+	 */
+	public int getStrandedAmount(FluidIdentifier fluid) {
+		return strandedFluids.amount(fluid);
+	}
+
+	/**
+	 * Keeps the content of a fluid container that cannot go on, instead of dropping the container.
+	 *
+	 * @return false for anything but a fluid container
+	 */
+	protected boolean holdFluid(LPTravelingItemServer item) {
+		if (!item.getItemIdentifierStack().getItem().isFluidContainer()) {
+			return false;
 		}
+		FluidIdentifierStack content = SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(item.getItemIdentifierStack(), LPRegistries.access());
+		if (isRouted && item.getArrived() && getPipe() instanceof FluidRoutedPipe pipe && pipe.canInsertToTanks()) {
+			pipe.notifyOfItemArival(item.getInfo());
+			if (content != null) {
+				arrivedFluids.add(content);
+			}
+			return true;
+		}
+		item.setContainer(container);
+		item.itemWasLost();
+		if (content != null) {
+			strandedFluids.add(content);
+		}
+		return true;
+	}
+
+	private void releaseHeldFluids() {
+		if (!arrivedFluids.isEmpty() && getPipe() instanceof FluidRoutedPipe pipe) {
+			for (FluidIdentifierStack held : arrivedFluids.contents()) {
+				int inserted = pipe.insertIntoTanks(held, null);
+				arrivedFluids.remove(held.getFluid(), inserted);
+				held.lowerAmount(inserted);
+				int sent = sendHeldFluid(held);
+				arrivedFluids.remove(held.getFluid(), sent);
+				if (sent > 0 && pipe instanceof IRequireReliableFluidTransport requester) {
+					requester.liquidNotInserted(held.getFluid(), sent);
+				}
+			}
+		}
+		for (FluidIdentifierStack held : strandedFluids.contents()) {
+			if (isRouted) {
+				strandedFluids.remove(held.getFluid(), sendHeldFluid(held));
+			} else {
+				// It comes back here at once when there is no pipe to go to.
+				strandedFluids.remove(held.getFluid(), held.getAmount());
+				injectItem((LPTravelingItem) SimpleServiceLocator.routedItemHelper.createNewTravelItem(
+						SimpleServiceLocator.logisticsFluidManager.getFluidContainer(held, LPRegistries.access())),
+						Direction.getRandom(getWorld().getRandom()));
+			}
+		}
+	}
+
+	/**
+	 * Sends as much of a held fluid as another pipe wants, and returns how much that is.
+	 */
+	private int sendHeldFluid(FluidIdentifierStack held) {
+		if (held.getAmount() <= 0 || getRoutedPipe().stillNeedReplace() || getRoutedPipe().initialInit()) {
+			return 0;
+		}
+		Pair<Integer, FluidSinkReply> reply = SimpleServiceLocator.logisticsFluidManager.getBestReply(held, getRoutedPipe().getRouter(), new ArrayList<>());
+		if (reply == null) {
+			return 0;
+		}
+		int amount = Math.min(held.getAmount(), reply.getValue2().getSinkAmountInt());
+		if (amount <= 0) {
+			return 0;
+		}
+		IRoutedItem routed = SimpleServiceLocator.routedItemHelper.createNewTravelItem(
+				SimpleServiceLocator.logisticsFluidManager.getFluidContainer(held.getFluid().makeFluidIdentifierStack(amount), LPRegistries.access()));
+		routed.setDestination(reply.getValue1());
+		routed.setTransportMode(TransportMode.Passive);
+		getRoutedPipe().queueRoutedItem(routed, Direction.UP);
+		return amount;
+	}
+
+	/* A pipe that is taken away */
+
+	/**
+	 * Drops something that was inside the pipe. Fluids are collected first, to drop as one container each.
+	 */
+	public void dropOnRemoval(ItemIdentifierStack stack) {
+		if (stack == null || stack.getStackSize() <= 0 || MainProxy.isClient(getWorld())) {
+			return;
+		}
+		if (stack.getItem().isFluidContainer()) {
+			FluidIdentifierStack content = SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(stack, LPRegistries.access());
+			if (content != null) {
+				fluidsToDrop.add(content);
+			}
+			return;
+		}
+		if (!isItemUnwanted(stack)) {
+			dropStack(stack.makeNormalStack());
+		}
+	}
+
+	/**
+	 * Drops everything inside the pipe, which is about to be gone.
+	 */
+	public void dropAll() {
+		if (container == null || getWorld() == null || MainProxy.isClient(getWorld())) {
+			return;
+		}
+		for (LPTravelingItem item : items.contents()) {
+			if (item instanceof LPTravelingItemServer travelling) {
+				dropOnRemoval(travelling.getItemIdentifierStack());
+				if (travelling.getDestinationUUID() != null) {
+					travelling.checkIDFromUUID();
+				}
+				travelling.itemWasLost();
+			}
+		}
+		items.clear();
+		for (Triplet<ItemIdentifierStack, Pair<Integer, Integer>, LPTravelingItemServer> buffered : itemBuffer) {
+			dropOnRemoval(buffered.getValue1());
+			if (buffered.getValue3() != null) {
+				buffered.getValue3().itemWasLost();
+			}
+		}
+		itemBuffer.clear();
+		takeFluidsInside().forEach(fluidsToDrop::add);
+		for (FluidIdentifierStack fluid : fluidsToDrop.contents()) {
+			dropStack(SimpleServiceLocator.logisticsFluidManager.getFluidContainer(fluid, LPRegistries.access()).makeNormalStack());
+		}
+		fluidsToDrop.clear();
+	}
+
+	private void dropStack(ItemStack stack) {
+		ItemIdentifierInventory.dropItems(getWorld(), stack, container.getBlockPos());
+	}
+
+	/**
+	 * Keeps what has arrived here and found no room, until there is some.
+	 */
+	public void holdArrived(FluidIdentifierStack fluid) {
+		arrivedFluids.add(fluid);
+	}
+
+	/**
+	 * Takes out all the fluids that are not travelling.
+	 */
+	protected List<FluidIdentifierStack> takeFluidsInside() {
+		List<FluidIdentifierStack> fluids = new ArrayList<>(strandedFluids.contents());
+		fluids.addAll(arrivedFluids.contents());
+		strandedFluids.clear();
+		arrivedFluids.clear();
+		return fluids;
 	}
 
 	public int injectItem(LPTravelingItemServer item, Direction inputOrientation) {
@@ -222,6 +432,10 @@ public class PipeTransportLogistics {
 			RoutingResult result = resolveDestination((LPTravelingItemServer) item);
 			item.output = result.getFace();
 			if (!result.hasRoute) {
+				if (!isRouted) {
+					// A pipe without a router keeps no buffer: there is no pipe to go to.
+					dropItem((LPTravelingItemServer) item);
+				}
 				return 0;
 			}
 			getPipe().debug.log("Injected Item: [" + item.input + ", " + item.output + "] (" + info1);
@@ -280,7 +494,7 @@ public class PipeTransportLogistics {
 		readjustSpeed(item);
 		RoutingResult result = resolveDestination(item);
 		item.output = result.getFace();
-		if (!result.hasRoute) {
+		if (!result.hasRoute && isRouted) {
 			return;
 		} else if (item.output == null) {
 			dropItem(item);
@@ -328,6 +542,9 @@ public class PipeTransportLogistics {
 
 		Direction blocked = null;
 
+		// Its destination is known by the UUID alone after a reload.
+		data.checkIDFromUUID();
+
 		if (data.getDestinationUUID() == null) {
 			ItemIdentifierStack stack = data.getItemIdentifierStack();
 			int arrived = stack.getStackSize();
@@ -355,6 +572,11 @@ public class PipeTransportLogistics {
 
 		Direction value;
 		if (getRoutedPipe().stillNeedReplace() || getRoutedPipe().initialInit()) {
+			if (data.getDestinationUUID() != null && MainProxy.isServer(getWorld())) {
+				// Not ready yet, after a reload for instance: it keeps its destination until this pipe is.
+				itemBuffer.add(new Triplet<>(data.getItemIdentifierStack(), new Pair<>(bufferTimeOut, data.getBufferCounter()), data));
+				return new RoutingResult(null, false);
+			}
 			data.setDoNotBuffer(false);
 			value = null;
 		} else {
@@ -371,6 +593,7 @@ public class PipeTransportLogistics {
 
 		if (value != null && !getRoutedPipe().getRouter().isRoutedExit(value)) {
 			if (isItemUnwanted(data.getItemIdentifierStack())) {
+				holdFluid(data);
 				return new RoutingResult(null, false);
 			}
 		}
@@ -388,7 +611,7 @@ public class PipeTransportLogistics {
 			try {
 				CompoundTag dataTag = nbttaglist.getCompound(j);
 
-				LPTravelingItem item = new LPTravelingItemServer(dataTag);
+				LPTravelingItem item = new LPTravelingItemServer(dataTag, provider);
 
 				if (item.isCorrupted()) {
 					continue;
@@ -397,7 +620,8 @@ public class PipeTransportLogistics {
 				items.scheduleLoad(item);
 			} catch (Throwable t) {
 				// It may be the case that entities cannot be reloaded between
-				// two versions - ignore these errors.
+				// two versions - go on with the others.
+				LogisticsPipes.LOG.error("Could not load something that was travelling in a pipe", t);
 			}
 		}
 
@@ -406,8 +630,25 @@ public class PipeTransportLogistics {
 		ListTag nbttaglist2 = nbt.getList("buffercontents", Tag.TAG_COMPOUND);
 		for (int i = 0; i < nbttaglist2.size(); i++) {
 			CompoundTag nbttagcompound1 = nbttaglist2.getCompound(i);
-			itemBuffer.add(new Triplet<>(ItemIdentifierStack.getFromStack(ItemStackLoader.loadAndFixItemStackFromNBT(nbttagcompound1, provider)), new Pair<>(bufferTimeOut, 0), null));
+			SafeNbt.part(() -> "something waiting in the pipe at " + container.getBlockPos(), () -> {
+				LPTravelingItemServer travelling = null;
+				ItemIdentifierStack stack;
+				if (nbttagcompound1.contains("travelling")) {
+					travelling = new LPTravelingItemServer(nbttagcompound1.getCompound("travelling"), provider);
+					stack = travelling.getItemIdentifierStack();
+				} else {
+					stack = ItemIdentifierStack.getFromStack(ItemStackLoader.loadAndFixItemStackFromNBT(nbttagcompound1, provider));
+				}
+				if (stack != null && stack.getStackSize() > 0) {
+					itemBuffer.add(new Triplet<>(stack, new Pair<>(bufferTimeOut, 0), travelling));
+				}
+			});
 		}
+
+		SafeNbt.part(() -> "the fluids held by the pipe at " + container.getBlockPos(), () -> {
+			strandedFluids.readFromNBT(nbt, "strandedFluids", provider);
+			arrivedFluids.readFromNBT(nbt, "arrivedFluids", provider);
+		});
 
 	}
 
@@ -416,11 +657,13 @@ public class PipeTransportLogistics {
 		{
 			ListTag nbttaglist = new ListTag();
 
-			for (LPTravelingItem item : items) {
-				if (item instanceof LPTravelingItemServer) {
-					CompoundTag dataTag = new CompoundTag();
-					nbttaglist.add(dataTag);
-					((LPTravelingItemServer) item).writeToNBT(dataTag, provider);
+			for (LPTravelingItem item : items.contents()) {
+				if (item instanceof LPTravelingItemServer travelling && !item.isCorrupted()) {
+					SafeNbt.part(() -> "something travelling in the pipe at " + container.getBlockPos(), () -> {
+						CompoundTag dataTag = new CompoundTag();
+						travelling.writeToNBT(dataTag, provider);
+						nbttaglist.add(dataTag);
+					});
 				}
 			}
 
@@ -429,11 +672,23 @@ public class PipeTransportLogistics {
 
 		ListTag nbttaglist2 = new ListTag();
 
-		for (Pair<ItemIdentifierStack, Pair<Integer, Integer>> stack : itemBuffer) {
-			CompoundTag nbttagcompound1 = new CompoundTag();
-			nbttaglist2.add(stack.getValue1().makeNormalStack().save(provider, nbttagcompound1));
+		for (Triplet<ItemIdentifierStack, Pair<Integer, Integer>, LPTravelingItemServer> stack : itemBuffer) {
+			SafeNbt.part(() -> "something waiting in the pipe at " + container.getBlockPos(), () -> {
+				CompoundTag nbttagcompound1 = new CompoundTag();
+				if (stack.getValue3() != null) {
+					CompoundTag travelling = new CompoundTag();
+					stack.getValue3().writeToNBT(travelling, provider);
+					nbttagcompound1.put("travelling", travelling);
+				}
+				nbttaglist2.add(ItemStackLoader.save(stack.getValue1().makeNormalStack(), provider, nbttagcompound1));
+			});
 		}
 		nbt.put("buffercontents", nbttaglist2);
+
+		SafeNbt.part(() -> "the fluids held by the pipe at " + container.getBlockPos(), () -> {
+			strandedFluids.writeToNBT(nbt, "strandedFluids", provider);
+			arrivedFluids.writeToNBT(nbt, "arrivedFluids", provider);
+		});
 
 	}
 
@@ -508,6 +763,7 @@ public class PipeTransportLogistics {
 				// items.scheduleRemoval(arrivingItem);
 				// destroy the item on exit if it isn't exitable
 				if (!isSpecialConnectionInformationTransition && isItemUnwanted(arrivingItem.getItemIdentifierStack())) {
+					holdFluid(arrivingItem);
 					return;
 				}
 				// last chance for chassi to back out
@@ -703,6 +959,9 @@ public class PipeTransportLogistics {
 
 	private void dropItem(LPTravelingItemServer item) {
 		if (MainProxy.isClient(getWorld())) {
+			return;
+		}
+		if (holdFluid(item)) {
 			return;
 		}
 		item.setSpeed(0.05F);

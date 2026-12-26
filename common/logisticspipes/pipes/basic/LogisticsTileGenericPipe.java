@@ -1,5 +1,6 @@
 package logisticspipes.pipes.basic;
 
+import logisticspipes.utils.SafeNbt;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -119,6 +120,12 @@ public class LogisticsTileGenericPipe extends LPMicroblockTileEntity
 	@Getter
 	private boolean initialized = false;
 	private boolean deletePipe = false;
+
+	/**
+	 * The saved data of a pipe this version does not know, kept as it is until it does.
+	 */
+	@Nullable
+	private CompoundTag unknownPipe = null;
     @Nullable
 	private TileBuffer[] tileBuffer;
 	private boolean sendClientUpdate = false;
@@ -346,7 +353,10 @@ public class LogisticsTileGenericPipe extends LPMicroblockTileEntity
 			if (key != null) {
 				nbt.putString(NBT_PIPE_ID, key.toString());
 			}
-			pipe.writeToNBT(nbt, registries);
+			SafeNbt.part(() -> "the pipe at " + getBlockPos(), () -> pipe.writeToNBT(nbt, registries));
+		} else if (unknownPipe != null) {
+			nbt.merge(unknownPipe);
+			return;
 		} else if (coreState.pipeIdName != null) {
 			nbt.putString(NBT_PIPE_ID, coreState.pipeIdName);
 		}
@@ -355,9 +365,11 @@ public class LogisticsTileGenericPipe extends LPMicroblockTileEntity
 			nbt.putBoolean("turtleConnect_" + i, turtleConnect[i]);
 		}
 
-		CompoundTag logicNBT = new CompoundTag();
-		logicController.writeToNBT(logicNBT, registries);
-		nbt.put("logicController", logicNBT);
+		SafeNbt.part(() -> "the logic of the pipe at " + getBlockPos(), () -> {
+			CompoundTag logicNBT = new CompoundTag();
+			logicController.writeToNBT(logicNBT, registries);
+			nbt.put("logicController", logicNBT);
+		});
 	}
 
 	@Override
@@ -387,8 +399,12 @@ public class LogisticsTileGenericPipe extends LPMicroblockTileEntity
 		bindPipe();
 
 		if (pipe != null) {
-			pipe.readFromNBT(nbt, registries);
-			pipe.finishInit();
+			unknownPipe = null;
+			SafeNbt.part(() -> "all of the pipe at " + getBlockPos(), () -> pipe.readFromNBT(nbt, registries));
+			SafeNbt.part(() -> "all of the pipe at " + getBlockPos(), pipe::finishInit);
+		} else if (coreState.pipeIdName != null && !coreState.pipeIdName.isEmpty()) {
+			LogisticsPipes.LOG.error("There is no pipe {} at {}; its data is kept", coreState.pipeIdName, getBlockPos());
+			unknownPipe = nbt.copy();
 		} else {
 			LogisticsPipes.LOG.warn("Pipe failed to load from NBT at {}", getBlockPos());
 			deletePipe = true;
@@ -398,7 +414,8 @@ public class LogisticsTileGenericPipe extends LPMicroblockTileEntity
 			turtleConnect[i] = nbt.getBoolean("turtleConnect_" + i);
 		}
 
-		logicController.readFromNBT(nbt.getCompound("logicController"), registries);
+		SafeNbt.part(() -> "the logic of the pipe at " + getBlockPos(),
+				() -> logicController.readFromNBT(nbt.getCompound("logicController"), registries));
 	}
 
 	public boolean canPipeConnect(BlockEntity with, Direction side) {
@@ -727,7 +744,10 @@ public class LogisticsTileGenericPipe extends LPMicroblockTileEntity
 		if (pipe == null && coreState.pipeIdName != null && !coreState.pipeIdName.isEmpty()) {
 			Item pipeItem = BuiltInRegistries.ITEM.get(
 				ResourceLocation.parse(coreState.pipeIdName));
-			initialize(LogisticsBlockGenericPipe.createPipe(pipeItem));
+			CoreUnroutedPipe known = LogisticsBlockGenericPipe.createPipe(pipeItem);
+			if (known != null) {
+				initialize(known);
+			}
 		}
 
 		if (pipe == null) {
