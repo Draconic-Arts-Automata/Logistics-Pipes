@@ -50,6 +50,7 @@ import logisticspipes.pipes.basic.LogisticsTileGenericPipe;
 import logisticspipes.pipes.basic.fluid.FluidRoutedPipe;
 import logisticspipes.proxy.MainProxy;
 import logisticspipes.proxy.SimpleServiceLocator;
+import logisticspipes.routing.IRouter;
 import logisticspipes.routing.ItemRoutingInformation;
 import logisticspipes.routing.pathfinder.IPipeInformationProvider;
 import logisticspipes.transport.LPTravelingItem.LPTravelingItemClient;
@@ -75,6 +76,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 import network.rs485.logisticspipes.util.items.ItemStackLoader;
@@ -98,6 +100,12 @@ public class PipeTransportLogistics {
 	public LogisticsTileGenericPipe container;
 	public final boolean isRouted;
 	public final int MAX_DESTINATION_UNREACHABLE_BUFFER = 30;
+	/**
+	 * How long after loading a pipe keeps items that have nowhere to go: long enough for every pipe
+	 * around it to have looked for its neighbours.
+	 */
+	private static final int SETTLING_TICKS = 10 * 20;
+	private int settlingTicks = 0;
 
 	/**
 	 * How often, in ticks, a pipe looks for a place for the fluids it holds.
@@ -173,6 +181,9 @@ public class PipeTransportLogistics {
 	public void updateEntity() {
 		moveSolids();
 		if (MainProxy.isServer(getWorld())) {
+			if (settlingTicks > 0) {
+				settlingTicks--;
+			}
 			for (LPTravelingItem item : items) {
 				((LPTravelingItemServer) item).announceAfterLoading(true);
 			}
@@ -532,10 +543,59 @@ public class PipeTransportLogistics {
 			}
 		}
 		if (dirs.isEmpty()) {
+			for (Direction side : Direction.values()) {
+				if (side != data.input.getOpposite() && !isLoaded(side)) {
+					// It waits at that end until what is there has loaded.
+					return new RoutingResult(side, true);
+				}
+			}
 			return new RoutingResult(null, false);
 		}
 		int num = new Random().nextInt(dirs.size());
 		return new RoutingResult(dirs.get(num), true);
+	}
+
+	private void bufferWithDestination(LPTravelingItemServer data, int counter) {
+		itemBuffer.add(new Triplet<>(data.getItemIdentifierStack(), new Pair<>(bufferTimeOut, counter), data));
+	}
+
+	/**
+	 * Whether the pipe the item goes to is there, but not at work: nothing has been heard of it since the
+	 * server started, or its chunk is not loaded. A pipe that was broken does not count.
+	 */
+	private static boolean isDestinationAway(LPTravelingItemServer item) {
+		if (item.getDestinationUUID() == null) {
+			return false;
+		}
+		if (item.getDestination() < 0) {
+			return !SimpleServiceLocator.routerManager.hasSeen(item.getDestinationUUID());
+		}
+		IRouter router = SimpleServiceLocator.routerManager.getServerRouter(item.getDestination());
+		return router != null && (router.getPipe() == null || router.getPipe().stillNeedReplace());
+	}
+
+	/**
+	 * Whether the pipe was loaded a moment ago, or has a pipe beside it that is loaded but does not tick
+	 * yet. The routes are not known then, and an item without one has to wait for them.
+	 */
+	private boolean isSettling() {
+		if (MainProxy.isClient(getWorld())) {
+			return false;
+		}
+		if (settlingTicks > 0) {
+			return true;
+		}
+		for (Direction side : Direction.values()) {
+			if (getNextPipe(side) instanceof CoreRoutedPipe next && next.stillNeedReplace()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private boolean isLoaded(Direction side) {
+		BlockPos pos = container.getBlockPos().relative(side);
+		return getWorld().getChunkSource().getChunkNow(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ())) != null;
 	}
 
 	public RoutingResult resolveRoutedDestination(LPTravelingItemServer data) {
@@ -565,6 +625,12 @@ public class PipeTransportLogistics {
 			getRoutedPipe().relayedItem(data.getItemIdentifierStack().getStackSize());
 		}
 
+		boolean waitsForDestination = isDestinationAway(data);
+		if (waitsForDestination && data.getBufferCounter() <= MAX_DESTINATION_UNREACHABLE_BUFFER) {
+			bufferWithDestination(data, data.getBufferCounter());
+			return new RoutingResult(null, false);
+		}
+
 		if (data.getDestination() >= 0 && !getRoutedPipe().getRouter().hasRoute(data.getDestination(), data.getTransportMode() == TransportMode.Active, data.getItemIdentifierStack().getItem()) && data.getBufferCounter() < MAX_DESTINATION_UNREACHABLE_BUFFER) {
 			itemBuffer.add(new Triplet<>(data.getItemIdentifierStack(), new Pair<>(bufferTimeOut, data.getBufferCounter()), data));
 			return new RoutingResult(null, false);
@@ -574,16 +640,28 @@ public class PipeTransportLogistics {
 		if (getRoutedPipe().stillNeedReplace() || getRoutedPipe().initialInit()) {
 			if (data.getDestinationUUID() != null && MainProxy.isServer(getWorld())) {
 				// Not ready yet, after a reload for instance: it keeps its destination until this pipe is.
-				itemBuffer.add(new Triplet<>(data.getItemIdentifierStack(), new Pair<>(bufferTimeOut, data.getBufferCounter()), data));
+				bufferWithDestination(data, data.getBufferCounter());
 				return new RoutingResult(null, false);
 			}
 			data.setDoNotBuffer(false);
 			value = null;
 		} else {
+			ItemRoutingInformation original = waitsForDestination ? data.getInfo().clone() : null;
 			value = getRoutedPipe().getRouteLayer().getOrientationForItem(data, blocked);
+			if (value == null && original != null) {
+				// Nobody else wants it either: it goes on waiting, rather than dropping out of the pipe.
+				data.setInformation(original);
+				bufferWithDestination(data, MAX_DESTINATION_UNREACHABLE_BUFFER);
+				return new RoutingResult(null, false);
+			}
 		}
 		if (value == null && MainProxy.isClient(getWorld())) {
 			return new RoutingResult(null, true);
+		}
+
+		if (value == null && !data.getArrived() && isSettling()) {
+			itemBuffer.add(new Triplet<>(data.getItemIdentifierStack(), new Pair<>(bufferTimeOut, 0), null));
+			return new RoutingResult(null, false);
 		}
 
 		if (value == null && !data.getDoNotBuffer() && data.getBufferCounter() < 5) {
@@ -605,6 +683,7 @@ public class PipeTransportLogistics {
 
 	public void readFromNBT(CompoundTag nbt, HolderLookup.Provider provider) {
 
+		settlingTicks = SETTLING_TICKS;
 		ListTag nbttaglist = nbt.getList("travelingEntities", Tag.TAG_COMPOUND);
 
 		for (int j = 0; j < nbttaglist.size(); ++j) {
@@ -913,6 +992,17 @@ public class PipeTransportLogistics {
 
 	protected void reachedEnd(LPTravelingItem item) {
 		BlockEntity tile = container.getTile(item.output);
+		if (tile == null && MainProxy.isServer(getWorld())) {
+			// Looked up a moment ago, maybe before the block beside this one had loaded.
+			tile = container.getTile(item.output, true);
+			if (tile == null && !isLoaded(item.output)) {
+				item.setPosition(getPipeLength());
+				if (items.get(item.getId()) == null) {
+					items.add(item);
+				}
+				return;
+			}
+		}
 		if (items.scheduleRemoval(item)) {
 			if (MainProxy.isServer(getWorld())) {
 				handleTileReachedServer((LPTravelingItemServer) item, tile, item.output);

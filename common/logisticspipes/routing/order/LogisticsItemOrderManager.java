@@ -173,7 +173,7 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 	 * Called on the server every tick.
 	 */
 	public void restoreSavedOrders() {
-		savedOrders.restore(this::restore, pos);
+		savedOrders.restore(this::restore, SavedItemOrder::target, pos);
 	}
 
 	private boolean restore(SavedItemOrder saved) {

@@ -92,7 +92,7 @@ public class RequestTreeNode {
 		for (int i = routersIndex.nextSetBit(0); i >= 0; i = routersIndex.nextSetBit(i + 1)) {
 			IRouter r = SimpleServiceLocator.routerManager.getServerRouter(i);
 
-			if (r.isCacheInvalid()) {
+			if (r == null || r.isCacheInvalid()) {
 				continue; //Skip Routers without a valid pipe
 			}
 
@@ -366,7 +366,7 @@ public class RequestTreeNode {
 				continue;
 			}
 			boolean valid = false;
-			List<ExitRoute> sources = extraPromise.getProvider().getRouter().getRouteTable().get(getRequestType().getRouter().getSimpleID());
+			List<ExitRoute> sources = extraPromise.getProvider().getRouter().getDistanceTo(getRequestType().getRouter());
 			outer:
 			for (ExitRoute source : sources) {
 				if (source != null && source.containsFlag(PipeRoutingConnectionType.canRouteTo)) {
@@ -396,7 +396,7 @@ public class RequestTreeNode {
 		for (int i = routersIndex.nextSetBit(0); i >= 0; i = routersIndex.nextSetBit(i + 1)) {
 			IRouter r = SimpleServiceLocator.routerManager.getServerRouter(i);
 
-			if (r.isCacheInvalid()) {
+			if (r == null || r.isCacheInvalid()) {
 				continue; //Skip Routers without a valid pipe
 			}
 

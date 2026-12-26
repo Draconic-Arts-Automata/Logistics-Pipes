@@ -103,9 +103,12 @@ public class LogisticsManager implements ILogisticsManager {
 			}
 		}
 		if (result.getValue1() != null) {
-			CoreRoutedPipe pipe = SimpleServiceLocator.routerManager.getServerRouter(result.getValue1()).getPipe();
-			pipe.useEnergy(result.getValue2().energyUse);
-			pipe.spawnParticle(Particles.BLUE_SPARKLE, 10);
+			IRouter router = SimpleServiceLocator.routerManager.getServerRouter(result.getValue1());
+			CoreRoutedPipe pipe = router == null ? null : router.getPipe();
+			if (pipe != null) {
+				pipe.useEnergy(result.getValue2().energyUse);
+				pipe.spawnParticle(Particles.BLUE_SPARKLE, 10);
+			}
 		}
 		return result;
 	}

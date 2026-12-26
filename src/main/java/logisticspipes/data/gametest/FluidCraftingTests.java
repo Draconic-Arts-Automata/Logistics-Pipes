@@ -8,6 +8,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluids;
 
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -19,6 +20,8 @@ import logisticspipes.pipes.PipeFluidSatellite;
 import logisticspipes.pipes.PipeItemsCraftingLogistics;
 import logisticspipes.pipes.PipeItemsProviderLogistics;
 import logisticspipes.pipes.PipeItemsRequestLogistics;
+import logisticspipes.pipes.PipeItemsSupplierLogistics;
+import logisticspipes.pipes.basic.LogisticsTileGenericPipe;
 import logisticspipes.request.RequestLog;
 import logisticspipes.request.RequestTree;
 import logisticspipes.request.resources.FluidResource;
@@ -105,6 +108,43 @@ public final class FluidCraftingTests {
             .thenWaitUntil(() -> {
                 LPTestHelper.assertCount(network.planks(), Items.OAK_PLANKS, 4, "Requester");
                 LPTestHelper.assertTank(network.satelliteTank(), Fluids.WATER, BUCKET, "Satellite");
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * A supplier keeps asking for planks that cannot be made, until {@code /data merge} sets the
+     * satellite of the crafting pipe. That puts a new pipe in the block, which the network has to
+     * ask from then on: the old one still refuses.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void satelliteSetByCommand(GameTestHelper helper) {
+        Network network = placeNetwork(helper, 4000);
+        helper.setBlock(REQUESTER, Blocks.AIR);
+        var supplier = LPTestHelper.placePipe(helper, REQUESTER,
+            new PipeItemsSupplierLogistics(LPItems.PIPE_SUPPLIER.get()));
+        supplier.getLogisticsModule().inventory.setItem(0, new ItemStack(Items.OAK_PLANKS, 8));
+        // Held here, as the garbage collector decides when it is really gone.
+        var replaced = crafter(helper);
+        helper.startSequence()
+            .thenIdle(200)
+            .thenExecute(() -> {
+                helper.assertTrue(supplier.getLogisticsModule().isRequestFailed(), "The supplier has to ask in vain");
+                var table = LPTestHelper.blockEntity(helper, CRAFTER, LogisticsTileGenericPipe.class);
+                var registries = helper.getLevel().registryAccess();
+                var tag = table.saveWithoutMetadata(registries);
+                tag.putString("liquidSatelliteId",
+                    LPTestHelper.pipeAt(helper, SATELLITE, PipeFluidSatellite.class).getRouter().getId().toString());
+                table.loadWithComponents(tag, registries);
+                table.setChanged();
+                helper.assertTrue(crafter(helper) != replaced, "The pipe has to be a new one");
+            })
+            .thenIdle(20)
+            .thenExecute(() -> helper.assertTrue(crafter(helper).getRouter().getPipe() == crafter(helper),
+                "The network still knows the old pipe"))
+            .thenWaitUntil(() -> {
+                LPTestHelper.assertCount(network.planks(), Items.OAK_PLANKS, 8, "Supplier");
+                LPTestHelper.assertTank(network.satelliteTank(), Fluids.WATER, 2 * BUCKET, "Satellite");
             })
             .thenSucceed();
     }
