@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -11,6 +13,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceLocation;
@@ -35,6 +38,8 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+
 import logisticspipes.LPConstants;
 import logisticspipes.modules.ModuleActiveSupplier;
 import logisticspipes.pipes.PipeFluidRequestLogistics;
@@ -44,6 +49,7 @@ import logisticspipes.pipes.PipeItemsProviderLogistics;
 import logisticspipes.pipes.PipeItemsRequestLogistics;
 import logisticspipes.pipes.PipeItemsSupplierLogistics;
 import logisticspipes.pipes.basic.CoreRoutedPipe;
+import logisticspipes.pipes.basic.LogisticsTileGenericPipe;
 import logisticspipes.proxy.SimpleServiceLocator;
 import logisticspipes.utils.item.ItemIdentifier;
 import logisticspipes.utils.item.ItemIdentifierStack;
@@ -132,17 +138,9 @@ public final class KeptContentTests {
      */
     @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
     public static void fluidSupplierLineRestart(GameTestHelper helper) {
-        LPTestHelper.placePowerJunction(helper, new BlockPos(0, 1, 1));
         BlockPos sourcePos = new BlockPos(1, 1, 2);
         BlockPos targetPos = new BlockPos(4, 1, 4);
-        LPTestHelper.placeTank(helper, sourcePos, Fluids.WATER, 16_000);
-        LPTestHelper.placeTank(helper, targetPos, Fluids.WATER, 0);
-        FluidTests.placeProvider(helper, new BlockPos(1, 1, 1));
-        placeLongLine(helper);
-        var supplier = LPTestHelper.placePipe(helper, new BlockPos(4, 1, 3),
-            new PipeFluidSupplierMk2(LPItems.PIPE_FLUID_SUPPLIER_MK2.get()));
-        supplier.getDummyInventory().setItem(0, LPTestHelper.fluidItem(Fluids.WATER));
-        supplier.changeFluidAmount(12_000, null);
+        placeFluidSupplierLine(helper);
         helper.startSequence()
             .thenWaitUntil(() -> assertTravelling(helper, new BlockPos(4, 1, 1)))
             .thenExecute(() -> reloadArea(helper))
@@ -181,6 +179,248 @@ public final class KeptContentTests {
             .thenWaitUntil(() -> assertBarrel(helper, new BlockPos(7, 1, 2), Items.DIAMOND, 60))
             .thenSucceed();
     }
+
+    /**
+     * After a restart the provider ticks before the chunk with the other end of the line does, which has
+     * no routers until then. What is on its way there waits for it.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void farEndStartsLater(GameTestHelper helper) {
+        farEndStartsLater(helper, 150);
+    }
+
+    /**
+     * The same when the far end stays out of reach for longer than a pipe waits for a lost destination.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void farEndStartsMuchLater(GameTestHelper helper) {
+        farEndStartsLater(helper, 1700);
+    }
+
+    private static void farEndStartsLater(GameTestHelper helper, int ticks) {
+        placeRequestLine(helper, 64);
+        Runnable[] startFarEnd = new Runnable[1];
+        helper.startSequence()
+            .thenWaitUntil(() -> assertLineReady(helper, true))
+            .thenExecute(() -> {
+                helper.assertTrue(LPTestHelper.request(requester(helper), new ItemStack(Items.COBBLESTONE, 64)),
+                    "The request was refused");
+                queueDiamonds(helper);
+            })
+            .thenWaitUntil(() -> assertTravelling(helper, new BlockPos(2, 1, 1)))
+            .thenExecute(() -> {
+                queueDiamonds(helper);
+                startFarEnd[0] = restart(helper, pos -> pos.getX() >= 4);
+            })
+            .thenIdle(ticks)
+            // Once more, with everything in the buffers of the pipes.
+            .thenExecute(() -> startFarEnd[0] = restart(helper, pos -> pos.getX() >= 4))
+            .thenIdle(100)
+            .thenExecute(() -> {
+                assertNothingDropped(helper);
+                startFarEnd[0].run();
+            })
+            .thenWaitUntil(() -> {
+                assertBarrel(helper, new BlockPos(7, 1, 2), Items.DIAMOND, 120);
+                assertBarrel(helper, new BlockPos(7, 1, 2), Items.COBBLESTONE, 64);
+            })
+            .thenExecute(() -> assertNothingDropped(helper))
+            .thenSucceed();
+    }
+
+    private static void queueDiamonds(GameTestHelper helper) {
+        var provider = LPTestHelper.pipeAt(helper, new BlockPos(1, 1, 1), CoreRoutedPipe.class);
+        int target = requester(helper).getRouter().getSimpleID();
+        for (int i = 0; i < 3; i++) {
+            var routed = SimpleServiceLocator.routedItemHelper
+                .createNewTravelItem(ItemIdentifierStack.getFromStack(new ItemStack(Items.DIAMOND, 20)));
+            routed.setDestination(target);
+            provider.queueRoutedItem(routed, Direction.SOUTH);
+        }
+    }
+
+    /**
+     * The same for a fluid, which would end up in a container on the ground or in the wrong tank.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void farEndOfFluidLineStartsLater(GameTestHelper helper) {
+        BlockPos sourcePos = new BlockPos(1, 1, 2);
+        BlockPos targetPos = new BlockPos(4, 1, 4);
+        placeFluidSupplierLine(helper);
+        Runnable[] startFarEnd = new Runnable[1];
+        helper.startSequence()
+            .thenWaitUntil(() -> assertTravelling(helper, new BlockPos(3, 1, 1)))
+            .thenExecute(() -> startFarEnd[0] = restart(helper, pos -> pos.getX() >= 4))
+            .thenIdle(1500)
+            .thenExecute(() -> startFarEnd[0] = restart(helper, pos -> pos.getX() >= 4))
+            .thenIdle(100)
+            .thenExecute(() -> {
+                assertNothingDropped(helper);
+                startFarEnd[0].run();
+            })
+            .thenWaitUntil(() -> LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier"))
+            .thenIdle(300)
+            .thenExecute(() -> {
+                LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier");
+                LPTestHelper.assertTank(tank(helper, sourcePos), Fluids.WATER, 4000, "Provider");
+                assertNothingDropped(helper);
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * The far end does not come back at all: what was on its way there stays in the pipes.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void farEndNeverStarts(GameTestHelper helper) {
+        farEndGone(helper, false);
+    }
+
+    /**
+     * The far end comes back, and its pipe is broken then. Nothing is lost and the server keeps running.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void farEndRemovedAfterStart(GameTestHelper helper) {
+        farEndGone(helper, true);
+    }
+
+    private static void farEndGone(GameTestHelper helper, boolean removed) {
+        placeRequestLine(helper, 64);
+        Runnable[] startFarEnd = new Runnable[1];
+        var sequence = helper.startSequence()
+            .thenWaitUntil(() -> assertLineReady(helper, true))
+            .thenExecute(() -> {
+                helper.assertTrue(LPTestHelper.request(requester(helper), new ItemStack(Items.COBBLESTONE, 64)),
+                    "The request was refused");
+                queueDiamonds(helper);
+            })
+            .thenWaitUntil(() -> assertTravelling(helper, new BlockPos(2, 1, 1)))
+            .thenExecute(() -> {
+                queueDiamonds(helper);
+                startFarEnd[0] = restart(helper, pos -> pos.getX() >= 4);
+            })
+            .thenIdle(100);
+        if (removed) {
+            sequence = sequence
+                .thenExecute(() -> startFarEnd[0].run())
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    helper.assertFalse(requester(helper).stillNeedReplace(), "The requester has not started");
+                    helper.setBlock(new BlockPos(7, 1, 1), Blocks.AIR);
+                });
+        }
+        sequence
+            .thenIdle(1700)
+            .thenExecute(() -> {
+                if (!removed) {
+                    assertNothingDropped(helper);
+                }
+                for (int x = 1; x <= 7; x++) {
+                    helper.setBlock(new BlockPos(x, 1, 1), Blocks.AIR);
+                }
+            })
+            .thenIdle(5)
+            .thenExecute(() -> {
+                helper.assertValueEqual(dropped(helper, Items.DIAMOND) + inBarrels(helper, Items.DIAMOND), 120, "diamonds");
+                helper.assertValueEqual(dropped(helper, Items.COBBLESTONE) + inBarrels(helper, Items.COBBLESTONE), 64,
+                    "cobblestone");
+            })
+            .thenSucceed();
+    }
+
+    private static int inBarrels(GameTestHelper helper, Item item) {
+        int count = 0;
+        for (int x : new int[] {1, 7}) {
+            count += LPTestHelper.count(
+                LPTestHelper.blockEntity(helper, new BlockPos(x, 1, 2), BarrelBlockEntity.class), item);
+        }
+        return count;
+    }
+
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void farEndOfFluidLineNeverStarts(GameTestHelper helper) {
+        farEndOfFluidLineGone(helper, false);
+    }
+
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void farEndOfFluidLineRemovedAfterStart(GameTestHelper helper) {
+        farEndOfFluidLineGone(helper, true);
+    }
+
+    private static void farEndOfFluidLineGone(GameTestHelper helper, boolean removed) {
+        BlockPos supplierPos = new BlockPos(4, 1, 3);
+        placeFluidSupplierLine(helper);
+        Runnable[] startFarEnd = new Runnable[1];
+        var sequence = helper.startSequence()
+            .thenWaitUntil(() -> assertTravelling(helper, new BlockPos(3, 1, 1)))
+            .thenExecute(() -> startFarEnd[0] = restart(helper, pos -> pos.getX() >= 4))
+            .thenIdle(100);
+        if (removed) {
+            sequence = sequence
+                .thenExecute(() -> startFarEnd[0].run())
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    helper.assertFalse(LPTestHelper.pipeAt(helper, supplierPos, CoreRoutedPipe.class).stillNeedReplace(),
+                        "The supplier has not started");
+                    helper.setBlock(supplierPos, Blocks.AIR);
+                });
+        }
+        sequence
+            .thenIdle(1700)
+            .thenExecute(() -> {
+                if (!removed) {
+                    assertNothingDropped(helper);
+                }
+                for (BlockPos pos : BlockPos.betweenClosed(1, 1, 1, 8, 1, 3)) {
+                    if (helper.getLevel().getBlockEntity(helper.absolutePos(pos)) instanceof LogisticsTileGenericPipe) {
+                        helper.setBlock(pos.immutable(), Blocks.AIR);
+                    }
+                }
+            })
+            .thenIdle(5)
+            .thenExecute(() -> {
+                int amount = tank(helper, new BlockPos(1, 1, 2)).tank.getFluidAmount()
+                    + tank(helper, new BlockPos(4, 1, 4)).tank.getFluidAmount();
+                for (ItemStack container : FluidLossTests.droppedContainers(helper)) {
+                    amount += FluidLossTests.content(container).getAmount();
+                }
+                helper.assertValueEqual(amount, 16_000, "mB of water");
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * A pipe saved by 0.0.1.4 with a parcel that waits: such a save made the server crash as it started.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void parcelSavedBefore(GameTestHelper helper) {
+        placeRequestLine(helper, 0);
+        BlockPos middle = new BlockPos(3, 1, 1);
+        Runnable[] startFarEnd = new Runnable[1];
+        helper.startSequence()
+            .thenWaitUntil(() -> assertLineReady(helper, false))
+            .thenExecute(() -> {
+                CompoundTag data = save(helper).get(middle);
+                try {
+                    data.put("buffercontents", list(SAVED_PARCEL.formatted(requester(helper).getRouter().getId())));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+                load(helper, middle, data);
+                startFarEnd[0] = restart(helper, pos -> pos.getX() >= 4);
+            })
+            .thenIdle(150)
+            .thenExecute(() -> {
+                assertNothingDropped(helper);
+                startFarEnd[0].run();
+            })
+            .thenWaitUntil(() -> assertBarrel(helper, new BlockPos(7, 1, 2), Items.COBBLESTONE, 8))
+            .thenSucceed();
+    }
+
+    private static final String SAVED_PARCEL = "[{count:8,id:\"minecraft:cobblestone\",travelling:{"
+        + "Item:{count:8,id:\"minecraft:cobblestone\"},arrived:0b,bufferCounter:3,destinationUUID:\"%s\","
+        + "input:1,position:0.29999983f,speed:0.29999998f,transportMode:3}}]";
 
     /**
      * The line is cut, so that everything waits in the buffers of the pipes. They keep it over a reload,
@@ -624,6 +864,21 @@ public final class KeptContentTests {
         }
     }
 
+    /**
+     * A tank with 16 buckets of water, and at the other end of the long line a supplier that keeps 12.
+     */
+    private static void placeFluidSupplierLine(GameTestHelper helper) {
+        LPTestHelper.placePowerJunction(helper, new BlockPos(0, 1, 1));
+        LPTestHelper.placeTank(helper, new BlockPos(1, 1, 2), Fluids.WATER, 16_000);
+        LPTestHelper.placeTank(helper, new BlockPos(4, 1, 4), Fluids.WATER, 0);
+        FluidTests.placeProvider(helper, new BlockPos(1, 1, 1));
+        placeLongLine(helper);
+        var supplier = LPTestHelper.placePipe(helper, new BlockPos(4, 1, 3),
+            new PipeFluidSupplierMk2(LPItems.PIPE_FLUID_SUPPLIER_MK2.get()));
+        supplier.getDummyInventory().setItem(0, LPTestHelper.fluidItem(Fluids.WATER));
+        supplier.changeFluidAmount(12_000, null);
+    }
+
     private static PipeItemsRequestLogistics requester(GameTestHelper helper) {
         return LPTestHelper.pipeAt(helper, new BlockPos(7, 1, 1), PipeItemsRequestLogistics.class);
     }
@@ -711,6 +966,71 @@ public final class KeptContentTests {
         if (old != null) {
             old.onChunkUnloaded();
             helper.getLevel().removeBlockEntity(helper.absolutePos(pos));
+        }
+    }
+
+    private static void assertNothingDropped(GameTestHelper helper) {
+        AABB area = new AABB(Vec3.atLowerCornerOf(helper.absolutePos(BlockPos.ZERO)),
+            Vec3.atLowerCornerOf(helper.absolutePos(new BlockPos(9, 5, 9)))).inflate(1);
+        helper.assertTrue(helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).isEmpty(),
+            "Something dropped out of the pipes");
+    }
+
+    /**
+     * Saves everything of this test and loads it the way a server does that has just started: no router
+     * is known until its pipe ticks. The blocks that are {@code late} are there, but do not tick yet, like
+     * those in a chunk at the edge of what is loaded.
+     *
+     * @return what lets the late ones tick
+     */
+    private static Runnable restart(GameTestHelper helper, Predicate<BlockPos> late) {
+        Map<BlockPos, CompoundTag> saved = save(helper);
+        Map<UUID, UUID> ids = new HashMap<>();
+        for (BlockPos pos : saved.keySet()) {
+            if (helper.getLevel().getBlockEntity(helper.absolutePos(pos)) instanceof LogisticsTileGenericPipe tile
+                && tile.pipe instanceof CoreRoutedPipe pipe) {
+                ids.put(pipe.getRouter().getId(), UUID.randomUUID());
+            }
+        }
+        saved.keySet().forEach(pos -> unload(helper, pos));
+        // Pipes that ask their neighbours while they go bring those back, so this waits until all are gone.
+        var routers = SimpleServiceLocator.routerManager;
+        for (UUID id : ids.keySet()) {
+            var router = routers.getServerRouter(routers.getIDforUUID(id));
+            if (router != null) {
+                router.destroy();
+            }
+        }
+        // The ids of this session stay known until the server stops, so the routers get other ones.
+        saved.replaceAll((pos, data) -> withOtherIds(data, ids));
+        List<BlockEntity> waiting = new ArrayList<>();
+        var level = helper.getLevel();
+        saved.forEach((pos, data) -> {
+            if (!late.test(pos)) {
+                load(helper, pos, data);
+                return;
+            }
+            BlockPos absolute = helper.absolutePos(pos);
+            var fresh = BlockEntity.loadStatic(absolute, level.getBlockState(absolute), data, level.registryAccess());
+            if (fresh == null) {
+                throw LPTestHelper.failure("The block entity at %s did not load", pos);
+            }
+            level.getChunkAt(absolute).setBlockEntity(fresh);
+            waiting.add(fresh);
+        });
+        return () -> waiting.forEach(level::setBlockEntity);
+    }
+
+    private static CompoundTag withOtherIds(CompoundTag data, Map<UUID, UUID> ids) {
+        String text = data.toString();
+        for (var id : ids.entrySet()) {
+            text = text.replace(id.getKey().toString(), id.getValue().toString())
+                .replace(NbtUtils.createUUID(id.getKey()).toString(), NbtUtils.createUUID(id.getValue()).toString());
+        }
+        try {
+            return TagParser.parseTag(text);
+        } catch (CommandSyntaxException e) {
+            throw new IllegalStateException(e);
         }
     }
 

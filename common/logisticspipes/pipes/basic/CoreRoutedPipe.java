@@ -684,6 +684,21 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 		}
 	}
 
+	/**
+	 * Another pipe takes the place of this one in the same block entity. The network has to ask that
+	 * one from now on: this one keeps its old settings, and what is ordered from it never comes.
+	 */
+	void onReplaced(@Nullable CoreUnroutedPipe successor) {
+		if (router == null) {
+			return;
+		}
+		if (successor instanceof CoreRoutedPipe) {
+			router.clearPipeCache();
+		} else {
+			invalidate();
+		}
+	}
+
 	public void checkTexturePowered() {
 		if (LPConfigs.COMMON.LOGISTICS_POWER_USAGE_DISABLED.getAsBoolean()) {
 			return;

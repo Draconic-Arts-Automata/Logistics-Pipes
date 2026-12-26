@@ -546,19 +546,12 @@ public class ModuleCrafter extends LogisticsModule
 		// Check item-satellite connectivity.
 		if (!getUpgradeManager().isAdvancedSatelliteCrafter()) {
 			if (!satelliteUUID.isZero()) {
-				int satelliteRouterId = SimpleServiceLocator.routerManager.getIDforUUID(satelliteUUID.getValue());
-				if (satelliteRouterId == -1) return false;
-				List<ExitRoute> rt = getRouter().getRouteTable().get(satelliteRouterId);
-				if (rt == null || rt.isEmpty()) return false;
+				if (getRouter().getDistanceTo(getSatelliteRouter(-1)).isEmpty()) return false;
 			}
 		} else {
 			for (int i = 0; i < 9; i++) {
 				if (advancedSatelliteUUIDList.isZero(i)) continue;
-				int satelliteRouterId = SimpleServiceLocator.routerManager
-						.getIDforUUID(advancedSatelliteUUIDList.get(i));
-				if (satelliteRouterId == -1) return false;
-				List<ExitRoute> rt = getRouter().getRouteTable().get(satelliteRouterId);
-				if (rt == null || rt.isEmpty()) return false;
+				if (getRouter().getDistanceTo(getSatelliteRouter(i)).isEmpty()) return false;
 			}
 		}
 

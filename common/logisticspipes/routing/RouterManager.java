@@ -46,7 +46,7 @@ public class RouterManager implements IChannelConnectionManager, ISecurityStatio
 	@Nullable
 	public IRouter getRouter(int id) {
 		// MainProxy.isClient() checks Thread.currentThread() — fast, no world needed
-		if (id <= 0 || MainProxy.isClient()) {
+		if (id <= 0 || id >= routersServer.size() || MainProxy.isClient()) {
 			return null;
 		} else {
 			return routersServer.get(id);
@@ -55,7 +55,7 @@ public class RouterManager implements IChannelConnectionManager, ISecurityStatio
 
 	@Nullable
 	public ServerRouter getServerRouter(int id) {
-		if (id <= 0) {
+		if (id <= 0 || id >= routersServer.size()) {
 			return null;
 		} else {
 			return routersServer.get(id);
@@ -70,7 +70,20 @@ public class RouterManager implements IChannelConnectionManager, ISecurityStatio
 		if (iId == null) {
 			return -1;
 		}
+		ServerRouter router = getServerRouter(iId);
+		if (router != null && !router.getId().equals(id)) {
+			// That pipe is gone, and another one has its number now.
+			return -1;
+		}
 		return iId;
+	}
+
+	/**
+	 * Whether there has been a router with this id since the server started. One that has not been there
+	 * can still come, when its chunk loads.
+	 */
+	public boolean hasSeen(UUID id) {
+		return uuidMap.containsKey(id);
 	}
 
 	public void removeRouter(int id) {
@@ -135,7 +148,7 @@ public class RouterManager implements IChannelConnectionManager, ISecurityStatio
 		if (side) {
 			return true;
 		} else {
-			return routersServer.get(id) != null;
+			return getServerRouter(id) != null;
 		}
 	}
 
