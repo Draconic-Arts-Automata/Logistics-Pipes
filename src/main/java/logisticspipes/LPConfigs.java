@@ -89,7 +89,7 @@ public class LPConfigs {
             LOGISTICS_CRAFTING_TABLE_POWER_USAGE = b.comment("Power used per crafting operation (RF)")
                 .defineInRange("craftingTablePowerUsage", 250, 0, Integer.MAX_VALUE);
             POWER_SOURCE_MODE = b.comment(
-                    "How the RF power junction acquires FE. ADJACENT: pulls from any neighbouring IEnergyStorage each tick. CABLE: passive — FE cables push into the junction.")
+                    "How the RF power provider acquires FE. ADJACENT: pulls from every neighbouring energy storage each tick, and takes what cables push in. CABLE: passive, only takes what cables push in.")
                 .defineEnum("powerSourceMode", PowerSourceMode.ADJACENT);
             b.pop();
 

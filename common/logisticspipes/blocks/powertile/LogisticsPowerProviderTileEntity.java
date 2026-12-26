@@ -43,7 +43,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.FloatTag;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -234,10 +233,10 @@ public abstract class LogisticsPowerProviderTileEntity extends LogisticsSolidBlo
 	@Override
 	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.loadAdditional(tag, registries);
-		if (tag.get("internalStorage") instanceof FloatTag) { // support for old float
+		if (tag.contains("internalStorageDouble")) {
+			internalStorage = tag.getDouble("internalStorageDouble");
+		} else { // support for old float
 			internalStorage = tag.getFloat("internalStorage");
-		} else {
-			internalStorage = tag.getDouble("internalStorage");
 		}
 		maxMode = tag.getInt("maxMode");
 	}

@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 import com.refinedmods.refinedstorage.api.core.Action;
+import com.refinedmods.refinedstorage.api.network.Network;
 import com.refinedmods.refinedstorage.api.network.storage.StorageNetworkComponent;
 import com.refinedmods.refinedstorage.api.resource.ResourceAmount;
 import com.refinedmods.refinedstorage.common.support.resource.FluidResource;
@@ -40,19 +41,23 @@ public class RSNetworkTankHandler implements ISpecialTankUtilProvider {
     @Nullable
     @Override
     public ITankUtil getTankUtilFor(BlockEntity blockEntity, @Nullable Direction dir) {
-        StorageNetworkComponent storage = RSNetworks.findStorage(blockEntity, dir);
-        if (storage == null) {
-            return null;
-        }
-        return new RefinedStorageTankUtil(storage);
+        Network network = RSNetworks.findNetwork(blockEntity, dir);
+        return network == null ? null : new RefinedStorageTankUtil(network);
     }
 
     private static final class RefinedStorageTankUtil extends NetworkTankUtil {
 
+        private final Network network;
         private final StorageNetworkComponent storage;
 
-        private RefinedStorageTankUtil(StorageNetworkComponent storage) {
-            this.storage = storage;
+        private RefinedStorageTankUtil(Network network) {
+            this.network = network;
+            this.storage = network.getComponent(StorageNetworkComponent.class);
+        }
+
+        @Override
+        public Object getSharedStorageKey() {
+            return network;
         }
 
         private static FluidResource toResource(FluidStack stack) {

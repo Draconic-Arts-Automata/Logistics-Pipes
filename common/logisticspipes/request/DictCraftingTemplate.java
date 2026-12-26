@@ -31,6 +31,8 @@ public class DictCraftingTemplate implements IReqCraftingTemplate {
 
 	protected ArrayList<ItemIdentifierStack> byproduct = new ArrayList<>(9);
 
+	private final List<IResource> undeliverable = new ArrayList<>(0);
+
 	private final int priority;
 
 	public DictCraftingTemplate(DictResource result, ICraftItems crafter, int priority) {
@@ -41,6 +43,24 @@ public class DictCraftingTemplate implements IReqCraftingTemplate {
 
 	public void addRequirement(IResource requirement, IAdditionalTargetInformation info) {
 		required.add(new Pair<>(requirement, info));
+	}
+
+	/**
+	 * Adds an ingredient the crafter has nowhere to send to, so that it cannot craft at all: better to
+	 * refuse the order and say so than to craft without the ingredient.
+	 */
+	public void addUndeliverable(IResource requirement) {
+		undeliverable.add(requirement);
+	}
+
+	@Override
+	public int getMaxCraftingSets(int wanted) {
+		return undeliverable.isEmpty() ? wanted : 0;
+	}
+
+	@Override
+	public List<IResource> getMissingFor(int sets) {
+		return undeliverable.stream().map(resource -> resource.clone(sets)).collect(Collectors.toList());
 	}
 
 	public void addByproduct(ItemIdentifierStack stack) {

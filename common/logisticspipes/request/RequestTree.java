@@ -182,6 +182,8 @@ public class RequestTree extends RequestTreeNode {
 			}
 			return tree.getPromiseAmount();
 		} else {
+			// Before the tree is filled out below, which promises what is missing to list its ingredients.
+			int promised = tree.getPromiseAmount();
 			if (log != null) {
 				if (!tree.isDone()) {
 					tree.recurseFailedRequestTree();
@@ -194,7 +196,7 @@ public class RequestTree extends RequestTreeNode {
 				}
 
 			}
-			return tree.getPromiseAmount();
+			return promised;
 		}
 	}
 
