@@ -100,7 +100,6 @@ public class ServerRouter implements IRouter, Comparable<ServerRouter> {
 	private final Lock interestsRWLock = new ReentrantLock();
 
 	static int iterated = 0;// used pseudp-random to spread items over the tick range
-	private static int maxLSAUpdateIndex = 0;
 	private static int firstFreeId = 1;
 	private static final BitSet simpleIdUsedSet = new BitSet();
 
@@ -642,11 +641,9 @@ public class ServerRouter implements IRouter, Comparable<ServerRouter> {
 		if (subSystemPowerAdjacent != null) {
 			subSystemPower = new ArrayList<>(subSystemPowerAdjacent);
 		}
-		if (LPConfigs.COMMON.MULTI_THREAD_NUMBER.getAsInt() > 0) {
-			RoutingTableUpdateThread.add(new LSARouterRunnable(neighboursWithMetric, power, subSystemPower));
-		} else {
-			lockAndUpdateLSA(neighboursWithMetric, power, subSystemPower);
-		}
+		// Not from a routing thread: the version is raised right after this, and a table that is made
+		// before the new neighbours are here would count as the latest and leave routes out for good.
+		lockAndUpdateLSA(neighboursWithMetric, power, subSystemPower);
 	}
 
 	private void lockAndUpdateLSA(HashMap<IRouter, Quartet<Double, EnumSet<PipeRoutingConnectionType>, List<IFilter>, Integer>> neighboursWithMetric, ArrayList<Pair<ILogisticsPowerProvider, List<IFilter>>> power, ArrayList<Pair<ISubSystemPowerProvider, List<IFilter>>> subSystemPower) {
@@ -1469,35 +1466,6 @@ public class ServerRouter implements IRouter, Comparable<ServerRouter> {
 			}
 			c = ((UpdateRouterRunnable) o).newVersion - newVersion; // higher version first
 			return c;
-		}
-	}
-
-	private class LSARouterRunnable extends RouterRunnable {
-
-		private final int index = ServerRouter.maxLSAUpdateIndex++;
-		HashMap<IRouter, Quartet<Double, EnumSet<PipeRoutingConnectionType>, List<IFilter>, Integer>> neighboursWithMetric;
-		ArrayList<Pair<ILogisticsPowerProvider, List<IFilter>>> power;
-		ArrayList<Pair<ISubSystemPowerProvider, List<IFilter>>> subSystemPower;
-
-		LSARouterRunnable(HashMap<IRouter, Quartet<Double, EnumSet<PipeRoutingConnectionType>, List<IFilter>, Integer>> neighboursWithMetric, ArrayList<Pair<ILogisticsPowerProvider, List<IFilter>>> power, ArrayList<Pair<ISubSystemPowerProvider, List<IFilter>>> subSystemPower) {
-			this.neighboursWithMetric = neighboursWithMetric;
-			this.power = power;
-			this.subSystemPower = subSystemPower;
-		}
-
-		@Override
-		public void run() {
-			lockAndUpdateLSA(neighboursWithMetric, power, subSystemPower);
-		}
-
-		@Override
-		public int getPrority() {
-			return 1;
-		}
-
-		@Override
-		public int localCompare(RouterRunnable o) {
-			return index - ((LSARouterRunnable) o).index;
 		}
 	}
 }
