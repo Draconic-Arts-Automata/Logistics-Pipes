@@ -99,6 +99,33 @@ public final class KeptContentTests {
      */
     @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
     public static void supplierLineRestart(GameTestHelper helper) {
+        supplierLine(helper, 0, pause -> reloadArea(helper));
+    }
+
+    /**
+     * The same with a server that starts again each time: the end with the supplier begins to tick later
+     * than the rest, so parcels wait in the buffers for it. None may be ordered a second time.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void supplierStartsLater(GameTestHelper helper) {
+        supplierLine(helper, 20, pause -> {
+            Runnable start = restart(helper, pos -> pos.getX() >= 4);
+            helper.runAfterDelay(20 + pause, start);
+        });
+    }
+
+    /**
+     * The same with the provider's end starting later than the supplier.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void providerStartsLater(GameTestHelper helper) {
+        supplierLine(helper, 20, pause -> {
+            Runnable start = restart(helper, pos -> pos.getX() < 4);
+            helper.runAfterDelay(20 + pause, start);
+        });
+    }
+
+    private static void supplierLine(GameTestHelper helper, int late, java.util.function.IntConsumer restart) {
         LPTestHelper.placePowerJunction(helper, new BlockPos(0, 1, 1));
         BlockPos sourcePos = new BlockPos(1, 1, 2);
         BlockPos targetPos = new BlockPos(4, 1, 4);
@@ -121,7 +148,9 @@ public final class KeptContentTests {
             sequence = sequence
                 .thenWaitUntil(() -> assertTravelling(helper, new BlockPos(6, 1, 3)))
                 .thenIdle(pause)
-                .thenExecute(() -> reloadArea(helper));
+                .thenExecute(() -> restart.accept(pause))
+                // Until every part has started again.
+                .thenIdle(late == 0 ? 0 : late + pause + 2);
         }
         sequence
             .thenWaitUntil(() -> assertBarrel(helper, targetPos, Items.COBBLESTONE, 640))
