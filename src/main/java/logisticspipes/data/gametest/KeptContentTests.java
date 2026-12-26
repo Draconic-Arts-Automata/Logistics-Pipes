@@ -73,6 +73,21 @@ public final class KeptContentTests {
     /* Under way */
 
     /**
+     * These tests are to find code that reaches for the client on a dedicated server, so they have to run
+     * without the client classes, as such a server does.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM)
+    public static void noClientClassesHere(GameTestHelper helper) {
+        try {
+            Class.forName("net.minecraft.client.Minecraft");
+        } catch (ClassNotFoundException | LinkageError | RuntimeException expected) {
+            helper.succeed();
+            return;
+        }
+        throw LPTestHelper.failure("The client classes are there");
+    }
+
+    /**
      * A supplier with room for 640 cobblestone at the other end of twelve pipes. The world is saved and
      * loaded five times while they fill up: it gets exactly 640, and the rest stays where it is.
      */
@@ -303,6 +318,7 @@ public final class KeptContentTests {
         }
         table.setItem(0, new ItemStack(Items.OAK_PLANKS, 48));
         table.setItem(5, new ItemStack(Items.DIAMOND, 7));
+        table.setItem(6, new ItemStack(Items.OAK_LOG, 32));
         table.inputFuzzy(1).set(0, true);
         table.matrix.setChanged();
         var recipes = helper.getLevel().getServer().getRecipeManager();
@@ -335,6 +351,7 @@ public final class KeptContentTests {
     private static void assertTableFilled(GameTestHelper helper, LogisticsCraftingTableBlockEntity table) {
         LPTestHelper.assertCount(table.inv, Items.OAK_PLANKS, 48, "Table");
         LPTestHelper.assertCount(table.inv, Items.DIAMOND, 7, "Table");
+        LPTestHelper.assertCount(table.inv, Items.OAK_LOG, 32, "Table");
         LPTestHelper.assertCount(table.matrix, Items.OAK_PLANKS, 4, "Matrix");
         helper.assertTrue(table.inputFuzzy(1).get(0), "The fuzzy setting is gone");
     }
@@ -540,7 +557,8 @@ public final class KeptContentTests {
         BlockPos pos = new BlockPos(4, 1, 4);
         helper.setBlock(pos, LPBlocks.CRAFTER_FUZZY.get());
         load(helper, pos, TagParser.parseTag("{fuzzyBitSet:[B;16B],id:\"logisticspipes:logistics_crafting_table\","
-            + "inv_items:[{count:48,id:\"minecraft:oak_planks\",index:0},{count:7,id:\"minecraft:diamond\",index:5}],"
+            + "inv_items:[{count:48,id:\"minecraft:oak_planks\",index:0},{count:7,id:\"minecraft:diamond\",index:5},"
+            + "{count:32,id:\"minecraft:oak_log\",index:6}],"
             + "inv_itemsCount:18,matrix_items:[{count:1,id:\"minecraft:oak_planks\",index:0},"
             + "{count:1,id:\"minecraft:oak_planks\",index:1},{count:1,id:\"minecraft:oak_planks\",index:3},"
             + "{count:1,id:\"minecraft:oak_planks\",index:4}],matrix_itemsCount:9,rotation:0}"));
