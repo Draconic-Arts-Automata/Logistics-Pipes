@@ -330,7 +330,10 @@ public class LogisticsEventListener {
 		if (level.isClientSide()) return;
 		BlockPos changed = event.getPos();
 		for (Direction dir : event.getNotifiedSides()) {
-			BlockEntity neighbor = level.getBlockEntity(changed.relative(dir));
+			BlockPos next = changed.relative(dir);
+			// Looking at it would load its chunk, also one that is just being unloaded and saved.
+			if (!level.isLoaded(next)) continue;
+			BlockEntity neighbor = level.getBlockEntity(next);
 			if (neighbor instanceof LogisticsTileGenericPipe pipe
 					&& pipe.pipe instanceof CoreRoutedPipe routedPipe
 					&& !routedPipe.stillNeedReplace()) {

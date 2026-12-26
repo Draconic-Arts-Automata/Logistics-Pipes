@@ -1,12 +1,14 @@
 package logisticspipes.data.gametest;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -37,6 +39,8 @@ import net.minecraft.world.level.chunk.storage.ChunkSerializer;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -602,6 +606,53 @@ public final class KeptContentTests {
                 assertBarrel(helper, new BlockPos(1, 1, 2), Items.COBBLESTONE, 32);
             })
             .thenSucceed();
+    }
+
+    /**
+     * A server saves a chunk while it unloads it. A pipe that updates its neighbours or itself then loads
+     * the chunk again, which can keep the server from ever stopping.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM)
+    public static void savingUpdatesNothing(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(4, 1, 4);
+        FluidTests.placeBasicPipe(helper, pos);
+        var placed = LPTestHelper.pipeAt(helper, pos, CoreRoutedPipe.class);
+        LPTestHelper.addUpgrade(placed, LPItems.UPGRADE_DISCONNECTION);
+        LPTestHelper.addUpgrade(placed, LPItems.UPGRADE_OPAQUE);
+        List<BlockPos> updates = new ArrayList<>();
+        Consumer<BlockEvent.NeighborNotifyEvent> listener = event -> {
+            if (event.getPos().equals(helper.absolutePos(pos))) {
+                updates.add(event.getPos());
+            }
+        };
+        helper.startSequence()
+            .thenIdle(20)
+            .thenExecute(() -> {
+                var pipe = LPTestHelper.blockEntity(helper, pos, LogisticsTileGenericPipe.class);
+                NeoForge.EVENT_BUS.addListener(BlockEvent.NeighborNotifyEvent.class, listener);
+                try {
+                    pipe.saveWithFullMetadata(helper.getLevel().registryAccess());
+                } finally {
+                    NeoForge.EVENT_BUS.unregister(listener);
+                }
+                helper.assertValueEqual(updates.size(), 0, "block updates while saving");
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * The pipes look at what is next to a block that changed, but they do not load a chunk for that.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM)
+    public static void blockUpdateLoadsNoChunk(GameTestHelper helper) {
+        // Far from everything, so that nothing else loads it.
+        BlockPos pos = helper.absolutePos(BlockPos.ZERO).offset(16 * 100, 0, 16 * 100);
+        var level = helper.getLevel();
+        helper.assertFalse(level.isLoaded(pos), "The chunk is loaded already");
+        NeoForge.EVENT_BUS.post(new BlockEvent.NeighborNotifyEvent(level, pos, Blocks.STONE.defaultBlockState(),
+            EnumSet.allOf(Direction.class), false));
+        helper.assertFalse(level.isLoaded(pos), "The block update loaded the chunk");
+        helper.succeed();
     }
 
     /**
