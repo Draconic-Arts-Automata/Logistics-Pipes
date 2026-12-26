@@ -333,8 +333,11 @@ public abstract class LPTravelingItem {
 					return;
 				}
 			}
+			// A pipe that has not heard of it since the world was loaded must not take it for something else
+			// that is still on its way.
+			announceAfterLoading(true);
 			IRouter destinationRouter = SimpleServiceLocator.routerManager.getRouter(info.destinationint);
-			if (destinationRouter != null) {
+			if (destinationRouter != null && !restored) {
 				if (destinationRouter.getPipe() != null) {
 					destinationRouter.getPipe().notifyOfReroute(info);
 					if (destinationRouter.getPipe() instanceof IRequireReliableTransport) {

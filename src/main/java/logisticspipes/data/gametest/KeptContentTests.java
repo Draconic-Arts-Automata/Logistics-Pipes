@@ -1,5 +1,6 @@
 package logisticspipes.data.gametest;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -36,11 +37,13 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.storage.ChunkSerializer;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -48,17 +51,23 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
 import logisticspipes.LPConfigs;
 import logisticspipes.LPConstants;
+import logisticspipes.logisticspipes.IRoutedItem;
 import logisticspipes.modules.ModuleActiveSupplier;
 import logisticspipes.pipes.PipeFluidRequestLogistics;
 import logisticspipes.pipes.PipeFluidSupplierMk2;
 import logisticspipes.pipes.PipeItemsCraftingLogistics;
+import logisticspipes.pipes.PipeItemsFluidSupplier;
 import logisticspipes.pipes.PipeItemsProviderLogistics;
 import logisticspipes.pipes.PipeItemsRequestLogistics;
 import logisticspipes.pipes.PipeItemsSupplierLogistics;
 import logisticspipes.pipes.basic.CoreRoutedPipe;
 import logisticspipes.pipes.basic.LogisticsTileGenericPipe;
+import logisticspipes.proxy.LPRegistries;
 import logisticspipes.proxy.SimpleServiceLocator;
+import logisticspipes.routing.ItemRoutingInformation;
 import logisticspipes.ticks.RoutingTableUpdateThread;
+import logisticspipes.transport.LPTravelingItem;
+import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.item.ItemIdentifier;
 import logisticspipes.utils.item.ItemIdentifierStack;
 import logisticspipes.utils.tuples.Pair;
@@ -161,13 +170,23 @@ public final class KeptContentTests {
                 .thenIdle(late == 0 ? 0 : late + pause + 2);
         }
         sequence
-            .thenWaitUntil(() -> assertBarrel(helper, targetPos, Items.COBBLESTONE, 640))
+            .thenWaitUntil(() -> {
+                int left = LPTestHelper.count(source(helper, sourcePos), Items.COBBLESTONE);
+                int there = LPTestHelper.count(source(helper, targetPos), Items.COBBLESTONE);
+                if (there != 640) {
+                    throw LPTestHelper.failure("The supplier has %d of 640, and %d of 1280 are left", there, left);
+                }
+            })
             .thenIdle(700)
             .thenExecute(() -> {
                 assertBarrel(helper, targetPos, Items.COBBLESTONE, 640);
                 assertBarrel(helper, sourcePos, Items.COBBLESTONE, 640);
             })
             .thenSucceed();
+    }
+
+    private static BarrelBlockEntity source(GameTestHelper helper, BlockPos pos) {
+        return LPTestHelper.blockEntity(helper, pos, BarrelBlockEntity.class);
     }
 
     /**
@@ -1174,7 +1193,16 @@ public final class KeptContentTests {
      * @return what lets the late ones tick
      */
     static Runnable restart(GameTestHelper helper, Predicate<BlockPos> late) {
+        return restart(helper, late, saved -> { });
+    }
+
+    /**
+     * @param change what to change in the saved blocks before they are loaded
+     */
+    static Runnable restart(GameTestHelper helper, Predicate<BlockPos> late,
+        Consumer<Map<BlockPos, CompoundTag>> change) {
         Map<BlockPos, CompoundTag> saved = save(helper);
+        change.accept(saved);
         Map<UUID, UUID> ids = new HashMap<>();
         for (BlockPos pos : saved.keySet()) {
             if (helper.getLevel().getBlockEntity(helper.absolutePos(pos)) instanceof LogisticsTileGenericPipe tile
@@ -1209,6 +1237,290 @@ public final class KeptContentTests {
             waiting.add(fresh);
         });
         return () -> waiting.forEach(level::setBlockEntity);
+    }
+
+    /**
+     * How many parcels {@link #putEverywhere} puts into the line.
+     */
+    static final int PLACES = 8;
+
+    /**
+     * Puts a parcel for the pipe at {@code to} into every place of a saved line where one can be: waiting
+     * to be sent at {@code from}, travelling and waiting in the pipe at {@code middle}, and in the pipe it
+     * goes to: just come in, about to reach the store towards {@code side}, and waiting.
+     */
+    static void putEverywhere(GameTestHelper helper, Map<BlockPos, CompoundTag> saved, ItemStack parcel, BlockPos from,
+        BlockPos middle, BlockPos to, Direction side) {
+        UUID goal = LPTestHelper.pipeAt(helper, to, CoreRoutedPipe.class).getRouter().getId();
+        var level = helper.getLevel();
+        Direction in = Direction.WEST;
+        var sent = new CompoundTag();
+        sent.put("entityitem", parcel(level, parcel, goal, false, in, null, 0));
+        sent.putByte("from", (byte) Direction.UP.ordinal());
+        sent.putByte("mode", (byte) 0);
+        add(saved.get(from), "sendqueue", sent);
+        Direction on = exit(helper, middle, to);
+        add(saved.get(middle), "travelingEntities", parcel(level, parcel, goal, false, in, on, 0.1F));
+        add(saved.get(middle), "travelingEntities", parcel(level, parcel, goal, false, in, on, 0.99F));
+        add(saved.get(to), "travelingEntities", parcel(level, parcel, goal, true, in, side, 0.1F));
+        // These two reach the store with the first move they make.
+        add(saved.get(to), "travelingEntities", parcel(level, parcel, goal, true, in, side, 0.99F));
+        add(saved.get(to), "travelingEntities", parcel(level, parcel, goal, true, in, side, 0.95F));
+        for (BlockPos pos : List.of(middle, to)) {
+            var waiting = (CompoundTag) parcel.save(level.registryAccess());
+            waiting.put("travelling", parcel(level, parcel, goal, false, in, null, 0));
+            add(saved.get(pos), "buffercontents", waiting);
+        }
+    }
+
+    /**
+     * Makes a supplier look at its store at once. By itself it may do so when everything has arrived already, and
+     * would not notice then that it had miscounted what was on its way.
+     */
+    static void lookNow(GameTestHelper helper, BlockPos pos) {
+        var pipe = LPTestHelper.pipeAt(helper, pos, CoreRoutedPipe.class);
+        if (!(pipe.getLogisticsModule() instanceof ModuleActiveSupplier module)) {
+            pipe.throttledUpdateEntity();
+            return;
+        }
+        try {
+            Field offset = CoreRoutedPipe.class.getDeclaredField("delayOffset");
+            offset.setAccessible(true);
+            int before = offset.getInt(pipe);
+            offset.setInt(pipe, 100 - (int) (helper.getLevel().getGameTime() % 100));
+            module.tick();
+            offset.setInt(pipe, before);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Direction exit(GameTestHelper helper, BlockPos from, BlockPos to) {
+        var target = LPTestHelper.pipeAt(helper, to, CoreRoutedPipe.class).getRouter();
+        var exit = LPTestHelper.pipeAt(helper, from, CoreRoutedPipe.class).getRouter()
+            .getExitFor(target.getSimpleID(), true, ItemIdentifier.get(new ItemStack(Items.COBBLESTONE)));
+        if (exit == null) {
+            throw LPTestHelper.failure("No route from %s to %s", from, to);
+        }
+        return exit.exitOrientation;
+    }
+
+    private static void add(CompoundTag data, String key, CompoundTag entry) {
+        ListTag list = data.getList(key, Tag.TAG_COMPOUND);
+        list.add(entry);
+        data.put(key, list);
+    }
+
+    private static CompoundTag parcel(Level level, ItemStack stack, UUID goal, boolean arrived, Direction input,
+        Direction output, float position) {
+        var info = new ItemRoutingInformation();
+        info.destinationUUID = goal;
+        info.arrived = arrived;
+        info.transportMode = IRoutedItem.TransportMode.Active;
+        info.setItem(ItemIdentifierStack.getFromStack(stack));
+        var item = new LPTravelingItem.LPTravelingItemServer(info);
+        item.input = input;
+        item.output = output;
+        item.setPosition(position);
+        item.setSpeed(0.1F);
+        var data = new CompoundTag();
+        item.writeToNBT(data, level.registryAccess());
+        return data;
+    }
+
+    /**
+     * The server stops with a parcel in every place where one can be. The supplier knows of all of them when
+     * it looks at its barrel, and gets exactly what it wants.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void parcelsEverywhereItems(GameTestHelper helper) {
+        BlockPos sourcePos = new BlockPos(1, 1, 2);
+        BlockPos targetPos = new BlockPos(4, 1, 4);
+        var source = placeEnds(helper, new PipeItemsSupplierLogistics(LPItems.PIPE_SUPPLIER.get()));
+        source.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+        source.setItem(1, new ItemStack(Items.COBBLESTONE, 64));
+        LPTestHelper.placeBarrel(helper, targetPos);
+        helper.startSequence()
+            .thenWaitUntil(() -> exit(helper, new BlockPos(6, 1, 3), SUPPLIER))
+            .thenExecute(() -> {
+                var supplier = LPTestHelper.pipeAt(helper, SUPPLIER, CoreRoutedPipe.class);
+                ((ModuleActiveSupplier) supplier.getLogisticsModule()).inventory
+                    .setItem(0, new ItemStack(Items.COBBLESTONE, 96));
+                restart(helper, pos -> false, saved -> putEverywhere(helper, saved, new ItemStack(Items.COBBLESTONE, 8),
+                    new BlockPos(1, 1, 1), new BlockPos(6, 1, 3), SUPPLIER, Direction.SOUTH));
+            })
+            .thenIdle(12)
+            .thenExecuteFor(25, () -> lookNow(helper, SUPPLIER))
+            .thenWaitUntil(() -> assertBarrel(helper, targetPos, Items.COBBLESTONE, 96))
+            .thenIdle(500)
+            .thenExecute(() -> {
+                assertBarrel(helper, targetPos, Items.COBBLESTONE, 96);
+                assertBarrel(helper, sourcePos, Items.COBBLESTONE, 128 - (96 - PLACES * 8));
+                assertNothingDropped(helper);
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * The same for the pipe that fills a tank from buckets.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void parcelsEverywhereBuckets(GameTestHelper helper) {
+        BlockPos sourcePos = new BlockPos(1, 1, 2);
+        BlockPos targetPos = new BlockPos(4, 1, 4);
+        var source = placeEnds(helper, new PipeItemsFluidSupplier(LPItems.PIPE_FLUID_SUPPLIER.get()));
+        for (int i = 0; i < 12; i++) {
+            source.setItem(i, new ItemStack(Items.WATER_BUCKET));
+        }
+        LPTestHelper.placeTank(helper, targetPos, Fluids.WATER, 0);
+        helper.startSequence()
+            .thenWaitUntil(() -> exit(helper, new BlockPos(6, 1, 3), SUPPLIER))
+            .thenExecute(() -> {
+                LPTestHelper.pipeAt(helper, SUPPLIER, PipeItemsFluidSupplier.class).getDummyInventory()
+                    .setItem(0, new ItemStack(Items.WATER_BUCKET, 12));
+                restart(helper, pos -> false, saved -> putEverywhere(helper, saved, new ItemStack(Items.WATER_BUCKET),
+                    new BlockPos(1, 1, 1), new BlockPos(6, 1, 3), SUPPLIER, Direction.SOUTH));
+            })
+            .thenIdle(12)
+            .thenExecuteFor(25, () -> lookNow(helper, SUPPLIER))
+            .thenWaitUntil(() -> LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier"))
+            .thenIdle(500)
+            .thenExecute(() -> {
+                LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier");
+                assertBarrel(helper, sourcePos, Items.WATER_BUCKET, PLACES);
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * The same for a fluid.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void parcelsEverywhereFluid(GameTestHelper helper) {
+        BlockPos sourcePos = new BlockPos(1, 1, 2);
+        BlockPos targetPos = new BlockPos(4, 1, 4);
+        placeFluidSupplierLine(helper);
+        var supplier = LPTestHelper.pipeAt(helper, SUPPLIER, PipeFluidSupplierMk2.class);
+        supplier.changeFluidAmount(-12_000, null);
+        helper.startSequence()
+            .thenWaitUntil(() -> exit(helper, new BlockPos(6, 1, 3), SUPPLIER))
+            .thenExecute(() -> {
+                supplier.changeFluidAmount(12_000, null);
+                restart(helper, pos -> false, saved -> putEverywhere(helper, saved, water(1000),
+                    new BlockPos(1, 1, 1), new BlockPos(6, 1, 3), SUPPLIER, Direction.SOUTH));
+            })
+            .thenIdle(12)
+            .thenExecuteFor(25, () -> lookNow(helper, SUPPLIER))
+            .thenWaitUntil(() -> LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier"))
+            .thenIdle(500)
+            .thenExecute(() -> {
+                LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier");
+                LPTestHelper.assertTank(tank(helper, sourcePos), Fluids.WATER, 16_000 - (12_000 - PLACES * 1000),
+                    "Provider");
+                assertNothingHeld(helper, SUPPLIER, FluidIdentifier.get(Fluids.WATER));
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * A supplier saved by 0.0.1.8 or earlier with a parcel it had given up: it goes into the tank, and counts as
+     * stock, so that only the rest is ordered.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void heldFluidIsUsed(GameTestHelper helper) {
+        BlockPos sourcePos = new BlockPos(1, 1, 2);
+        BlockPos targetPos = new BlockPos(4, 1, 4);
+        placeFluidSupplierLine(helper);
+        tank(helper, sourcePos).tank.getFluid().setAmount(2000);
+        LPTestHelper.placeTank(helper, targetPos, Fluids.WATER, 9000);
+        helper.startSequence()
+            .thenIdle(5)
+            .thenExecute(() -> restart(helper, pos -> false,
+                saved -> addHeld(helper, saved.get(SUPPLIER), water(2000))))
+            .thenIdle(60)
+            .thenExecute(() -> {
+                LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 11_000, "Supplier");
+                assertNothingHeld(helper, SUPPLIER, FluidIdentifier.get(Fluids.WATER));
+            })
+            .thenWaitUntil(() -> LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier"))
+            .thenIdle(300)
+            .thenExecute(() -> {
+                LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier");
+                LPTestHelper.assertTank(tank(helper, sourcePos), Fluids.WATER, 1000, "Provider");
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * There is room for a part only: the rest waits, counts as stock, and goes in as the tank empties. Lava
+     * held by the same pipe, which does not want any, stays out of the tank and holds nothing up.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void heldFluidInParts(GameTestHelper helper) {
+        BlockPos sourcePos = new BlockPos(1, 1, 2);
+        BlockPos targetPos = new BlockPos(4, 1, 4);
+        FluidIdentifier water = FluidIdentifier.get(Fluids.WATER);
+        placeFluidSupplierLine(helper);
+        LPTestHelper.placeTank(helper, targetPos, Fluids.WATER, 11_500);
+        helper.startSequence()
+            .thenIdle(5)
+            .thenExecute(() -> restart(helper, pos -> false, saved -> {
+                addHeld(helper, saved.get(SUPPLIER), water(2000));
+                addHeld(helper, saved.get(SUPPLIER), container(Fluids.LAVA, 3000));
+            }))
+            .thenIdle(60)
+            .thenExecute(() -> {
+                LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier");
+                helper.assertValueEqual(held(helper, SUPPLIER, water), 1500, "mB of water held");
+                tank(helper, targetPos).tank.drain(1500, IFluidHandler.FluidAction.EXECUTE);
+            })
+            // Long enough for the supplier to have looked at its tank.
+            .thenIdle(900)
+            .thenExecute(() -> {
+                LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier");
+                LPTestHelper.assertTank(tank(helper, sourcePos), Fluids.WATER, 16_000, "Provider");
+                assertNothingHeld(helper, SUPPLIER, water);
+                helper.assertValueEqual(held(helper, SUPPLIER, FluidIdentifier.get(Fluids.LAVA)), 3000, "mB of lava held");
+                tank(helper, targetPos).tank.drain(5000, IFluidHandler.FluidAction.EXECUTE);
+            })
+            .thenWaitUntil(() -> LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier"))
+            .thenSucceed();
+    }
+
+    private static final BlockPos SUPPLIER = new BlockPos(4, 1, 3);
+
+    /**
+     * A barrel with a provider and the long line of pipes to {@code supplier}.
+     */
+    private static BarrelBlockEntity placeEnds(GameTestHelper helper, CoreRoutedPipe supplier) {
+        LPTestHelper.placePowerJunction(helper, new BlockPos(0, 1, 1));
+        var source = LPTestHelper.placeBarrel(helper, new BlockPos(1, 1, 2));
+        LPTestHelper.placePipe(helper, new BlockPos(1, 1, 1), new PipeItemsProviderLogistics(LPItems.PIPE_PROVIDER.get()));
+        placeLongLine(helper);
+        LPTestHelper.placePipe(helper, SUPPLIER, supplier);
+        return source;
+    }
+
+    static int held(GameTestHelper helper, BlockPos pos, FluidIdentifier fluid) {
+        var transport = LPTestHelper.pipeAt(helper, pos, CoreRoutedPipe.class).transport;
+        return transport.getStrandedAmount(fluid) + transport.getWaitingAmount(fluid);
+    }
+
+    static void assertNothingHeld(GameTestHelper helper, BlockPos pos, FluidIdentifier fluid) {
+        helper.assertValueEqual(held(helper, pos, fluid), 0, "mB held by the pipe");
+    }
+
+    static void addHeld(GameTestHelper helper, CompoundTag data, ItemStack container) {
+        add(data, "strandedFluids", (CompoundTag) container.save(helper.getLevel().registryAccess()));
+    }
+
+    private static ItemStack water(int amount) {
+        return container(Fluids.WATER, amount);
+    }
+
+    private static ItemStack container(Fluid fluid, int amount) {
+        return SimpleServiceLocator.logisticsFluidManager.getFluidContainer(
+            FluidIdentifier.get(fluid).makeFluidIdentifierStack(amount), LPRegistries.access()).makeNormalStack();
     }
 
     private static CompoundTag withOtherIds(CompoundTag data, Map<UUID, UUID> ids) {

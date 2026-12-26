@@ -8,6 +8,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import logisticspipes.interfaces.IRequestWatcher;
@@ -21,6 +22,7 @@ import logisticspipes.proxy.MainProxy;
 import logisticspipes.proxy.SimpleServiceLocator;
 import logisticspipes.request.RequestTree.ActiveRequestType;
 import logisticspipes.request.resources.IResource;
+import logisticspipes.routing.ExitRoute;
 import logisticspipes.routing.order.LinkedLogisticsOrderList;
 import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.FluidIdentifierStack;
@@ -210,7 +212,14 @@ public class RequestHandler {
 	}
 
 	public static void refreshFluid(Player player, CoreRoutedPipe pipe) {
-		TreeSet<FluidIdentifierStack> allItems = SimpleServiceLocator.logisticsFluidManager.getAvailableFluid(pipe.getRouter().getIRoutersByCost());
+		List<ExitRoute> routes = pipe.getRouter().getIRoutersByCost();
+		TreeSet<FluidIdentifierStack> allItems = SimpleServiceLocator.logisticsFluidManager.getAvailableFluid(routes);
+		Set<FluidIdentifier> available = allItems.stream().map(FluidIdentifierStack::getFluid).collect(Collectors.toSet());
+		for (FluidIdentifier fluid : SimpleServiceLocator.logisticsFluidManager.getCraftableFluids(routes)) {
+			if (!available.contains(fluid)) {
+				allItems.add(new FluidIdentifierStack(fluid, 0));
+			}
+		}
 		MainProxy.sendPacketToPlayer(PacketHandler.getPacket(OrdererContent.class)
 						.setIdentSet(
 								allItems.stream()

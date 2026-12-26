@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
+import logisticspipes.interfaces.ITankUtil;
 import logisticspipes.interfaces.routing.IRequestFluid;
 import logisticspipes.interfaces.routing.IRequireReliableFluidTransport;
 import logisticspipes.network.PacketHandler;
@@ -18,12 +19,15 @@ import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.FluidIdentifierStack;
 import logisticspipes.utils.item.ItemIdentifierInventory;
 import logisticspipes.utils.item.ItemIdentifierStack;
+import logisticspipes.utils.tuples.Pair;
 import lombok.Getter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import network.rs485.logisticspipes.connection.NeighborTileEntity;
 
 public class PipeFluidSupplierMk2 extends FluidRoutedPipe implements IRequestFluid, IRequireReliableFluidTransport {
 
@@ -143,8 +147,9 @@ public class PipeFluidSupplierMk2 extends FluidRoutedPipe implements IRequestFlu
 			//What does our center internal tank have
 			haveFluids.merge(fIdent, tanks.getInnerTank(fIdent).getAmount(fIdent), Integer::sum);
 
-			//What has arrived and waits for room
+			//What has arrived and waits for room, and what it holds and can still use
 			haveFluids.merge(fIdent, transport.getWaitingAmount(fIdent), Integer::sum);
+			haveFluids.merge(fIdent, transport.getStrandedAmount(fIdent), Integer::sum);
 
 			//HashMap<Integer, Integer> needFluids = new HashMap<Integer, Integer>();
 			//Reduce what I have and what have been requested already
@@ -200,6 +205,35 @@ public class PipeFluidSupplierMk2 extends FluidRoutedPipe implements IRequestFlu
 				}
 			}
 		});
+	}
+
+	/**
+	 * Up to the amount this pipe is to keep in stock, and no other fluid than that.
+	 */
+	@Override
+	public int useHeldFluid(FluidIdentifierStack held) {
+		FluidIdentifier fluid = held.getFluid();
+		ItemIdentifierStack wanted = dummyInventory.getIDStackInSlot(0);
+		if (wanted == null || !fluid.equals(FluidIdentifier.get(wanted.getItem()))) {
+			return 0;
+		}
+		PipeFluidTransportLogistics tanks = (PipeFluidTransportLogistics) transport;
+		FluidIdentifierStack left = fluid.makeFluidIdentifierStack(held.getAmount());
+		for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> neighbour : PipeFluidUtil.INSTANCE.getAdjacentTanks(this, false)) {
+			ITankUtil tank = neighbour.getValue2();
+			if (left.getAmount() <= 0 || !tank.canHold(fluid)) {
+				continue;
+			}
+			long there = tank.tanks().filter(content -> content.getFluid().equals(fluid))
+					.mapToLong(FluidIdentifierStack::getAmount).sum()
+					+ tanks.getSideTank(neighbour.getValue1().getDirection(), fluid).getAmount(fluid)
+					+ tanks.getInnerTank(fluid).getAmount(fluid) + transport.getWaitingAmount(fluid);
+			int room = (int) Math.min(left.getAmount(), amount - there);
+			if (room > 0) {
+				left.lowerAmount(tank.fill(fluid.makeFluidIdentifierStack(room), true));
+			}
+		}
+		return held.getAmount() - left.getAmount();
 	}
 
 	@Override

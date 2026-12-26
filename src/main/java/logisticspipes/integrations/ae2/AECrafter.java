@@ -18,7 +18,6 @@ import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.crafting.ICraftingService;
 import appeng.api.networking.crafting.ICraftingSubmitResult;
 import appeng.api.networking.security.IActionSource;
-import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 
@@ -75,12 +74,13 @@ public final class AECrafter implements IExternalCrafter {
     @Override
     public Set<ItemIdentifier> getCraftables() {
         IRouter requester = requester();
-        Set<AEKey> candidates = new HashSet<>(crafting.getCraftables(AEItemKey.filter()));
+        Set<AEKey> candidates = new HashSet<>(crafting.getCraftables(key -> true));
         candidates.addAll(AEBridge.offeredTo(grid));
         Set<ItemIdentifier> result = new HashSet<>();
         for (AEKey key : candidates) {
-            if (key instanceof AEItemKey itemKey && craftableWithoutUs(itemKey, requester)) {
-                result.add(ItemIdentifier.get(itemKey.getReadOnlyStack()));
+            ItemIdentifier item = AEKeys.itemOf(key);
+            if (item != null && !AEKeys.isRadioactive(key) && craftableWithoutUs(key, requester)) {
+                result.add(item);
             }
         }
         return result;
@@ -88,7 +88,7 @@ public final class AECrafter implements IExternalCrafter {
 
     @Override
     public boolean canCraft(ItemIdentifier item) {
-        AEItemKey key = AEItemKey.of(item.makeNormalStack(1));
+        AEKey key = AEKeys.craftable(item);
         return key != null && craftableWithoutUs(key, requester());
     }
 
@@ -152,7 +152,7 @@ public final class AECrafter implements IExternalCrafter {
 
     @Override
     public Calculation calculate(ItemIdentifier item, int amount) {
-        AEItemKey key = AEItemKey.of(item.makeNormalStack(1));
+        AEKey key = AEKeys.craftable(item);
         if (key == null || amount <= 0) {
             return new Calculation(0, Map.of());
         }
@@ -179,7 +179,7 @@ public final class AECrafter implements IExternalCrafter {
 
     @Override
     public Job startCrafting(ItemIdentifier item, int amount) {
-        AEItemKey key = AEItemKey.of(item.makeNormalStack(1));
+        AEKey key = AEKeys.craftable(item);
         if (key == null || amount <= 0) {
             return SettledJob.FAILED;
         }
@@ -215,7 +215,7 @@ public final class AECrafter implements IExternalCrafter {
      */
     @Override
     public Job resumeCrafting(ItemIdentifier item, String reference) {
-        AEItemKey key = AEItemKey.of(item.makeNormalStack(1));
+        AEKey key = AEKeys.craftable(item);
         Job job = key == null ? null : AEJobs.resume(key, reference, level, interfacePos, side);
         return job == null ? SettledJob.ACCEPTED : job;
     }
@@ -234,14 +234,15 @@ public final class AECrafter implements IExternalCrafter {
     }
 
     /**
-     * The items a simulated plan lacks. Other kinds, such as fluids, cannot be named in a request.
+     * What a simulated plan lacks, but for kinds of things that cannot be named in a request.
      */
     private static Map<ItemIdentifier, Integer> missingItems(ICraftingPlan plan) {
         Map<ItemIdentifier, Integer> missing = new HashMap<>();
         for (Object2LongMap.Entry<AEKey> entry : plan.missingItems()) {
-            if (entry.getKey() instanceof AEItemKey itemKey) {
+            ItemIdentifier item = AEKeys.itemOf(entry.getKey());
+            if (item != null) {
                 int count = (int) Math.min(entry.getLongValue(), Integer.MAX_VALUE);
-                missing.merge(ItemIdentifier.get(itemKey.getReadOnlyStack()), count, Integer::sum);
+                missing.merge(item, count, Integer::sum);
             }
         }
         return missing;

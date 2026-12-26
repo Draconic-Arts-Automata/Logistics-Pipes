@@ -1,5 +1,6 @@
 package logisticspipes.integrations.refinedstorage;
 
+import java.util.Objects;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
 
@@ -16,6 +17,8 @@ import com.refinedmods.refinedstorage.common.support.resource.FluidResource;
 
 import logisticspipes.interfaces.ISpecialTankUtilProvider;
 import logisticspipes.interfaces.ITankUtil;
+import logisticspipes.utils.FluidIdentifier;
+import logisticspipes.utils.FluidIdentifierStack;
 import logisticspipes.utils.NetworkTankUtil;
 
 /**
@@ -60,17 +63,27 @@ public class RSNetworkTankHandler implements ISpecialTankUtilProvider {
             return network;
         }
 
-        private static FluidResource toResource(FluidStack stack) {
-            return new FluidResource(stack.getFluid(), stack.getComponentsPatch());
+        /**
+         * Null for a chemical, which Refined Storage does not know.
+         */
+        @Nullable
+        private static FluidResource toResource(FluidIdentifier fluid) {
+            if (fluid.isChemical()) {
+                return null;
+            }
+            FluidStack stack = fluid.makeFluidStack(1);
+            return stack.isEmpty() ? null : new FluidResource(stack.getFluid(), stack.getComponentsPatch());
         }
 
-        private static FluidStack toStack(FluidResource resource, int amount) {
-            return new FluidStack(resource.fluid().builtInRegistryHolder(), amount, resource.components());
+        @Nullable
+        private static FluidIdentifierStack toStack(FluidResource resource, int amount) {
+            return FluidIdentifierStack.getFromStack(
+                new FluidStack(resource.fluid().builtInRegistryHolder(), amount, resource.components()));
         }
 
         @Override
-        protected Stream<FluidStack> storedFluids() {
-            Stream.Builder<FluidStack> out = Stream.builder();
+        protected Stream<FluidIdentifierStack> stored() {
+            Stream.Builder<FluidIdentifierStack> out = Stream.builder();
             for (ResourceAmount entry : storage.getAll()) {
                 if (!(entry.resource() instanceof FluidResource resource) || entry.amount() <= 0) {
                     continue;
@@ -78,32 +91,27 @@ public class RSNetworkTankHandler implements ISpecialTankUtilProvider {
                 out.add(RefinedStorageTankUtil.toStack(resource,
                     (int) Math.min(entry.amount(), Integer.MAX_VALUE)));
             }
-            return out.build();
+            return out.build().filter(Objects::nonNull);
         }
 
         @Override
-        protected int insert(FluidStack stack, boolean simulate) {
-            if (stack.isEmpty()) {
-                return 0;
-            }
-            long moved = storage.insert(RefinedStorageTankUtil.toResource(stack), stack.getAmount(),
+        protected int insert(FluidIdentifier fluid, int amount, boolean simulate) {
+            FluidResource resource = RefinedStorageTankUtil.toResource(fluid);
+            return resource == null ? 0 : (int) storage.insert(resource, amount,
                 simulate ? Action.SIMULATE : Action.EXECUTE, RSNetworks.ACTOR);
-            return (int) Math.min(moved, Integer.MAX_VALUE);
         }
 
         @Override
-        protected int extract(FluidStack stack, boolean simulate) {
-            if (stack.isEmpty()) {
-                return 0;
-            }
-            long moved = storage.extract(RefinedStorageTankUtil.toResource(stack), stack.getAmount(),
+        protected int extract(FluidIdentifier fluid, int amount, boolean simulate) {
+            FluidResource resource = RefinedStorageTankUtil.toResource(fluid);
+            return resource == null ? 0 : (int) storage.extract(resource, amount,
                 simulate ? Action.SIMULATE : Action.EXECUTE, RSNetworks.ACTOR);
-            return (int) Math.min(moved, Integer.MAX_VALUE);
         }
 
         @Override
-        protected long storedAmount(FluidStack probe) {
-            return probe.isEmpty() ? 0L : storage.get(RefinedStorageTankUtil.toResource(probe));
+        protected long storedAmount(FluidIdentifier fluid) {
+            FluidResource resource = RefinedStorageTankUtil.toResource(fluid);
+            return resource == null ? 0L : storage.get(resource);
         }
     }
 }

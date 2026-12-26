@@ -30,12 +30,16 @@ public final class LPGameTests {
     private static void onRegisterGameTests(RegisterGameTestsEvent event) {
         if (ModList.get().isLoaded(AEConstants.MOD_ID)) {
             event.register(AE2BridgeTests.class);
+            event.register(AE2FluidTests.class);
         }
         if (ModList.get().isLoaded(LPConstants.RS_MOD_ID)) {
             event.register(RSBridgeTests.class);
         }
         if (ModList.get().isLoaded(LPConstants.MEKANISM_MOD_ID)) {
             event.register(ChemicalTests.class);
+        }
+        if (ModList.get().isLoaded(LPConstants.APPLIED_MEKANISTICS_MOD_ID)) {
+            event.register(AE2ChemicalTests.class);
         }
     }
 }

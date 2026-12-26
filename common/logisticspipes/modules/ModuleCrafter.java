@@ -2,6 +2,7 @@ package logisticspipes.modules;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.List;
@@ -9,9 +10,20 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.DelayQueue;
+import java.util.stream.IntStream;
 import javax.annotation.Nullable;
 import com.google.common.collect.ImmutableList;
 import logisticspipes.LogisticsPipes;
+import logisticspipes.interfaces.ITankUtil;
+import logisticspipes.interfaces.routing.ICraftFluids;
+import logisticspipes.interfaces.routing.IProvideFluids;
+import logisticspipes.request.FluidCraftingTemplate;
+import logisticspipes.routing.FluidLogisticsExtraPromise;
+import logisticspipes.routing.FluidLogisticsPromise;
+import logisticspipes.routing.order.LogisticsFluidOrder;
+import logisticspipes.routing.order.LogisticsFluidOrderManager;
+import logisticspipes.utils.FluidIdentifierStack;
+import logisticspipes.utils.FluidSinkReply;
 import logisticspipes.world.level.block.entity.LogisticsCraftingTableBlockEntity;
 import logisticspipes.interfaces.IGuiOpenControler;
 import logisticspipes.interfaces.IHUDModuleHandler;
@@ -120,12 +132,26 @@ import network.rs485.logisticspipes.property.UUIDPropertyKt;
 import org.jetbrains.annotations.NotNull;
 
 public class ModuleCrafter extends LogisticsModule
-		implements ICraftItems, IHUDModuleHandler, IModuleWatchReciver, IGuiOpenControler, Gui {
+		implements ICraftItems, ICraftFluids, IHUDModuleHandler, IModuleWatchReciver, IGuiOpenControler, Gui {
+
+	/**
+	 * The slot of {@link #liquidInventory} for the fluid that the recipe makes, after those for the fluids
+	 * that it needs, and the one for a fluid that it makes besides.
+	 */
+	public static final int FLUID_PRODUCT_SLOT = ItemUpgrade.MAX_LIQUID_CRAFTER;
+	public static final int FLUID_BYPRODUCT_SLOT = FLUID_PRODUCT_SLOT + 1;
+	private static final int FLUID_SLOTS = FLUID_BYPRODUCT_SLOT + 1;
+	/**
+	 * How much fluid is taken out of the machine at once, in mB, and how often what is left over is offered
+	 * to the other pipes, in ticks.
+	 */
+	private static final int FLUID_PER_RUN = 5000;
+	private static final int FLUID_EXTRAS_INTERVAL = 30;
 
 	public final ItemIdentifierInventoryProperty dummyInventory = new ItemIdentifierInventoryProperty(
 			new ItemIdentifierInventory(11, "Requested items", 127), "dummyInv");
 	public final ItemIdentifierInventoryProperty liquidInventory = new ItemIdentifierInventoryProperty(
-			new ItemIdentifierInventory(ItemUpgrade.MAX_LIQUID_CRAFTER, "Fluid items", 1, true), "FluidInv");
+			new ItemIdentifierInventory(FLUID_SLOTS, "Fluid items", 1, true), "FluidInv");
 	public final ItemIdentifierInventoryProperty cleanupInventory = new ItemIdentifierInventoryProperty(
 			new ItemIdentifierInventory(ItemUpgrade.MAX_CRAFTING_CLEANUP * 3, "Cleanup Filter Items", 1), "CleanupInv");
 	public final UUIDProperty satelliteUUID = new UUIDProperty(null, "satelliteUUID");
@@ -165,7 +191,7 @@ public class ModuleCrafter extends LogisticsModule
 	private boolean cachedAreAllOrderesToBuffer;
 	public ModuleCrafter() {
 		advancedSatelliteUUIDList.ensureSize(9);
-		liquidAmounts.ensureSize(ItemUpgrade.MAX_LIQUID_CRAFTER);
+		liquidAmounts.ensureSize(FLUID_SLOTS);
 		liquidSatelliteUUIDList.ensureSize(ItemUpgrade.MAX_LIQUID_CRAFTER);
 	}
 
@@ -246,6 +272,7 @@ public class ModuleCrafter extends LogisticsModule
 	public void tick() {
 		final IPipeServiceProvider service = this.service;
 		if (service == null) return;
+		tickFluidOrders(service);
 		enabledUpdateEntity();
 		if (lostItems.isEmpty()) {
 			return;
@@ -290,6 +317,7 @@ public class ModuleCrafter extends LogisticsModule
 
 	@Override
 	public void collectSpecificInterests(Collection<ItemIdentifier> itemIdentifiers) {
+		collectFluidInterests(itemIdentifiers);
 		List<ItemIdentifierStack> result = getCraftedItems();
 		if (result == null) {
 			return;
@@ -326,6 +354,10 @@ public class ModuleCrafter extends LogisticsModule
 	public void canProvide(RequestTreeNode tree, RequestTree root, List<IFilter> filters) {
 		final IPipeServiceProvider service = this.service;
 		if (service == null) return;
+		if (tree.getRequestType() instanceof FluidResource wanted) {
+			provideFluidExtras(service, wanted.getFluid(), tree, root, filters);
+			return;
+		}
 		if (!service.getItemOrderManager().hasExtras() || tree.hasBeenQueried(service.getItemOrderManager())) {
 			return;
 		}
@@ -421,7 +453,9 @@ public class ModuleCrafter extends LogisticsModule
 	public void registerExtras(IPromise promise) {
 		final IPipeServiceProvider service = this.service;
 		if (service == null) return;
-		if (promise instanceof LogisticsDictPromise) {
+		if (promise instanceof FluidLogisticsPromise fluid) {
+			service.getFluidOrderManager().addExtra(fluid.liquid, fluid.amount);
+		} else if (promise instanceof LogisticsDictPromise) {
 			service.getItemOrderManager().addExtra(((LogisticsDictPromise) promise).getResource());
 		} else {
 			ItemIdentifierStack stack = new ItemIdentifierStack(promise.getItemType(), promise.getAmount());
@@ -437,7 +471,13 @@ public class ModuleCrafter extends LogisticsModule
 			return null;
 		}
 		IReqCraftingTemplate template = null;
-		if (getUpgradeManager().isFuzzyUpgrade() && outputFuzzy().nextSetBit(0) != -1) {
+		final FluidIdentifierStack fluidProduct = getFluidProduct();
+		if (toCraft instanceof FluidResource wanted) {
+			if (fluidProduct != null && fluidProduct.getFluid().equals(wanted.getFluid())) {
+				template = new FluidCraftingTemplate(fluidProduct, this, priority.getValue());
+				stack.forEach(template::addByproduct);
+			}
+		} else if (getUpgradeManager().isFuzzyUpgrade() && outputFuzzy().nextSetBit(0) != -1) {
 			for (ItemIdentifierStack craftable : stack) {
 				DictResource dict = new DictResource(craftable, null);
 				dict.loadFromBitSet(outputFuzzy().copyValue());
@@ -538,6 +578,12 @@ public class ModuleCrafter extends LogisticsModule
 		if (getUpgradeManager().hasByproductExtractor() && getByproductItem() != null) {
 			template.addByproduct(getByproductItem());
 		}
+		if (fluidProduct != null && !(toCraft instanceof FluidResource)) {
+			template.addFluidByproduct(fluidProduct);
+		}
+		if (getFluidByproduct() != null) {
+			template.addFluidByproduct(getFluidByproduct());
+		}
 
 		return template;
 	}
@@ -576,6 +622,10 @@ public class ModuleCrafter extends LogisticsModule
 
 	@Override
 	public boolean canCraft(IResource toCraft) {
+		if (toCraft instanceof FluidResource wanted) {
+			final FluidIdentifierStack product = getFluidProduct();
+			return product != null && product.getFluid().equals(wanted.getFluid());
+		}
 		if (getCraftedItem() == null) {
 			return false;
 		}
@@ -607,6 +657,195 @@ public class ModuleCrafter extends LogisticsModule
 		return service.getItemOrderManager().totalAmountCountInAllOrders();
 	}
 
+	/* Fluids and chemicals that the recipe makes */
+
+	/**
+	 * What one run of the recipe makes of the fluid in the product slot, or null.
+	 */
+	@Nullable
+	public FluidIdentifierStack getFluidProduct() {
+		final ISlotUpgradeManager upgradeManager = getUpgradeManager();
+		return upgradeManager != null && upgradeManager.getFluidCrafter() > 0 ? getFluidStack(FLUID_PRODUCT_SLOT) : null;
+	}
+
+	/**
+	 * What one run of the recipe makes of the fluid in the byproduct slot, or null.
+	 */
+	@Nullable
+	public FluidIdentifierStack getFluidByproduct() {
+		final ISlotUpgradeManager upgradeManager = getUpgradeManager();
+		return upgradeManager != null && upgradeManager.hasByproductExtractor() ? getFluidStack(FLUID_BYPRODUCT_SLOT) : null;
+	}
+
+	@Nullable
+	private FluidIdentifierStack getFluidStack(int slot) {
+		FluidIdentifier fluid = getFluidMaterial(slot);
+		int amount = liquidAmounts.get(slot);
+		return fluid == null || amount <= 0 ? null : fluid.makeFluidIdentifierStack(amount);
+	}
+
+	/**
+	 * The slots of {@link #liquidInventory} for what a recipe makes, as far as the upgrades allow them.
+	 */
+	public static int[] getFluidProductSlots(int liquidCrafter, boolean hasByproductExtractor) {
+		return IntStream.concat(liquidCrafter > 0 ? IntStream.of(FLUID_PRODUCT_SLOT) : IntStream.empty(),
+				hasByproductExtractor ? IntStream.of(FLUID_BYPRODUCT_SLOT) : IntStream.empty()).toArray();
+	}
+
+	public boolean makesFluids() {
+		return getFluidProduct() != null || getFluidByproduct() != null;
+	}
+
+	@Override
+	public Collection<FluidIdentifier> getCraftedFluids() {
+		FluidIdentifierStack product = getFluidProduct();
+		return product == null ? List.of() : List.of(product.getFluid());
+	}
+
+	/**
+	 * Only what is left over could be offered here, and that is on its way to another pipe already.
+	 */
+	@Override
+	public Map<FluidIdentifier, Integer> getAvailableFluids() {
+		return Map.of();
+	}
+
+	public void collectFluidInterests(Collection<ItemIdentifier> itemIdentifiers) {
+		for (FluidIdentifierStack made : Arrays.asList(getFluidProduct(), getFluidByproduct())) {
+			if (made != null) {
+				itemIdentifiers.add(made.getFluid().getItemIdentifier());
+			}
+		}
+	}
+
+	/**
+	 * Offers what earlier orders left over in the machine. The promise is one of the whole pipe, since the
+	 * modules of a chassis share their orders.
+	 */
+	private void provideFluidExtras(IPipeServiceProvider service, FluidIdentifier fluid, RequestTreeNode tree,
+			RequestTree root, List<IFilter> filters) {
+		LogisticsFluidOrderManager orders = service.getFluidOrderManager();
+		if (!(service instanceof IProvideFluids provider) || tree.isDone() || tree.hasBeenQueried(orders)) {
+			return;
+		}
+		for (IFilter filter : filters) {
+			if (filter.isBlocked() == filter.isFilteredItem(tree.getRequestType()) || filter.blockProvider()) {
+				return;
+			}
+		}
+		long free = orders.countOrdered(fluid, ResourceType.EXTRA);
+		if (free > 0 && !service.getItemOrderManager().hasOrders(ResourceType.CRAFTING)
+				&& !orders.hasOrders(ResourceType.CRAFTING)) {
+			// Nothing is being made any more, so there is no more than what is in the machine.
+			free = Math.min(free, getStoredFluid(service, fluid));
+		}
+		free -= root.getAllPromissesFor(provider, fluid.getItemIdentifier());
+		if (free > 0) {
+			tree.addPromise(new FluidLogisticsExtraPromise(fluid, (int) Math.min(free, tree.getMissingAmount()), provider, true));
+			tree.setQueried(orders);
+		}
+	}
+
+	private static long getStoredFluid(IPipeServiceProvider service, FluidIdentifier fluid) {
+		return service.getAvailableAdjacent().fluidTanks().stream()
+				.map(LPNeighborTileEntityKt::getTankUtil)
+				.filter(Objects::nonNull)
+				.flatMap(ITankUtil::tanks)
+				.filter(stored -> stored != null && fluid.equals(stored.getFluid()))
+				.mapToLong(FluidIdentifierStack::getAmount)
+				.sum();
+	}
+
+	@Override
+	public LogisticsFluidOrder fullFill(FluidLogisticsPromise promise, IRequestFluid destination, ResourceType type,
+			IAdditionalTargetInformation info) {
+		final IPipeServiceProvider service = this.service;
+		if (service == null) return null;
+		service.spawnParticle(Particles.WHITE_SPARKLE, 2);
+		return service.getFluidOrderManager().addCraftingOrder(promise, destination, info);
+	}
+
+	/**
+	 * Takes ordered fluids out of the machine, and what is left over when another pipe has a use for it.
+	 */
+	private void tickFluidOrders(IPipeServiceProvider service) {
+		if (!service.isNthTick(6)) {
+			return;
+		}
+		final ResourceType[] types = service.isNthTick(FLUID_EXTRAS_INTERVAL)
+				? new ResourceType[] { ResourceType.CRAFTING, ResourceType.EXTRA }
+				: new ResourceType[] { ResourceType.CRAFTING };
+		LogisticsFluidOrderManager orders = service.getFluidOrderManager();
+		if (!orders.hasOrders(types)) {
+			return;
+		}
+		List<NeighborTileEntity<BlockEntity>> machines = service.getAvailableAdjacent().fluidTanks();
+		if (machines.isEmpty()) {
+			orders.sendFailed();
+			return;
+		}
+		int left = FLUID_PER_RUN;
+		for (int tries = orders.size(); tries > 0 && left > 0 && orders.hasOrders(types); tries--) {
+			int sent = sendFluid(service, orders, orders.peekAtTopRequest(types), machines, left);
+			if (sent > 0) {
+				left -= sent;
+			} else {
+				orders.deferSend();
+			}
+		}
+	}
+
+	/**
+	 * Sends something for the first order from the first machine that has it.
+	 *
+	 * @return how much, in mB
+	 */
+	private int sendFluid(IPipeServiceProvider service, LogisticsFluidOrderManager orders, LogisticsFluidOrder order,
+			List<NeighborTileEntity<BlockEntity>> machines, int limit) {
+		final Level level = getWorld();
+		final FluidIdentifier fluid = order.getFluid();
+		final int wanted = Math.min(order.getAmount(), limit);
+		if (level == null || !service.canUseEnergy(neededEnergy())) {
+			return 0;
+		}
+		for (NeighborTileEntity<BlockEntity> machine : machines) {
+			ITankUtil tank = LPNeighborTileEntityKt.getTankUtil(machine);
+			FluidIdentifierStack found = tank == null ? null : tank.drain(fluid.makeFluidIdentifierStack(wanted), false);
+			if (found == null || found.getAmount() <= 0 || !found.getFluid().equals(fluid)) {
+				continue;
+			}
+			int amount = Math.min(found.getAmount(), wanted);
+			int destination;
+			if (order.getType() == ResourceType.EXTRA) {
+				Pair<Integer, FluidSinkReply> sink = SimpleServiceLocator.logisticsFluidManager.getBestReply(
+						fluid.makeFluidIdentifierStack(amount), getRouter(), new ArrayList<>());
+				if (sink == null || sink.getValue2().getSinkAmountInt() <= 0) {
+					return 0;
+				}
+				destination = sink.getValue1();
+				amount = Math.min(amount, sink.getValue2().getSinkAmountInt());
+			} else {
+				destination = order.getRouterId();
+			}
+			FluidIdentifierStack drained = tank.drain(fluid.makeFluidIdentifierStack(amount), true);
+			if (drained == null || drained.getAmount() <= 0) {
+				continue;
+			}
+			service.useEnergy(neededEnergy());
+			IRoutedItem item = SimpleServiceLocator.routedItemHelper.createNewTravelItem(
+					SimpleServiceLocator.logisticsFluidManager.getFluidContainer(drained, level.registryAccess()));
+			item.setDestination(destination);
+			item.setTransportMode(order.getType() == ResourceType.EXTRA ? TransportMode.Passive : TransportMode.Active);
+			item.setAdditionalTargetInformation(order.getInformation());
+			service.queueRoutedItem(item, machine.getDirection());
+			service.spawnParticle(Particles.VIOLET_SPARKLE, 2);
+			service.getCacheHolder().trigger(CacheTypes.Inventory);
+			orders.sendSuccessfull(drained.getAmount(), false, item);
+			return drained.getAmount();
+		}
+		return 0;
+	}
+
 	private IRouter getSatelliteRouter(int x) {
 		final UUID satelliteUUID = x == -1 ? this.satelliteUUID.getValue() : advancedSatelliteUUIDList.get(x);
 		final int satelliteRouterId = SimpleServiceLocator.routerManager.getIDforUUID(satelliteUUID);
@@ -616,7 +855,8 @@ public class ModuleCrafter extends LogisticsModule
 	@Override
 	public void readFromNBT(CompoundTag tag, HolderLookup.@NotNull Provider provider) {
 		super.readFromNBT(tag, provider);
-
+		// Saved before 0.0.1.8, it has no amounts for the products.
+		liquidAmounts.ensureSize(FLUID_SLOTS);
 	}
 
 	public IBitSet outputFuzzy() {
@@ -662,6 +902,7 @@ public class ModuleCrafter extends LogisticsModule
 	public void handleCraftingUpdatePacket(CraftingPipeUpdatePacket packet) {
 		if (MainProxy.isClient(getWorld())) {
 			liquidAmounts.replaceContent(packet.getAmount());
+			liquidAmounts.ensureSize(FLUID_SLOTS);
 			clientSideSatelliteNames.liquidSatelliteNameArray = packet.getLiquidSatelliteNameArray();
 			clientSideSatelliteNames.liquidSatelliteName = packet.getLiquidSatelliteName();
 			clientSideSatelliteNames.satelliteName = packet.getSatelliteName();

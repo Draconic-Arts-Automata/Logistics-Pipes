@@ -179,18 +179,15 @@ public class PipeTransportLogistics {
 	}
 
 	public void updateEntity() {
+		if (MainProxy.isServer(getWorld())) {
+			// Before anything moves: what arrives without having been announced would be taken for something
+			// else that is still on its way.
+			announceLoaded();
+		}
 		moveSolids();
 		if (MainProxy.isServer(getWorld())) {
 			if (settlingTicks > 0) {
 				settlingTicks--;
-			}
-			for (LPTravelingItem item : items) {
-				((LPTravelingItemServer) item).announceAfterLoading(true);
-			}
-			for (Triplet<ItemIdentifierStack, Pair<Integer, Integer>, LPTravelingItemServer> buffered : itemBuffer) {
-				if (buffered.getValue3() != null) {
-					buffered.getValue3().announceAfterLoading(true);
-				}
 			}
 			if (!itemBuffer.isEmpty()) {
 				List<LPTravelingItem> toAdd = new LinkedList<>();
@@ -234,6 +231,15 @@ public class PipeTransportLogistics {
 				getWorld().blockEntityChanged(container.getBlockPos());
 			}
 			hadContent = hasContent;
+		}
+	}
+
+	private void announceLoaded() {
+		items.forEachIncludingLoaded(item -> ((LPTravelingItemServer) item).announceAfterLoading(true));
+		for (Triplet<ItemIdentifierStack, Pair<Integer, Integer>, LPTravelingItemServer> buffered : itemBuffer) {
+			if (buffered.getValue3() != null) {
+				buffered.getValue3().announceAfterLoading(true);
+			}
 		}
 	}
 
@@ -301,6 +307,11 @@ public class PipeTransportLogistics {
 		}
 		for (FluidIdentifierStack held : strandedFluids.contents()) {
 			if (isRouted) {
+				if (getPipe() instanceof FluidRoutedPipe pipe) {
+					int used = pipe.useHeldFluid(held);
+					strandedFluids.remove(held.getFluid(), used);
+					held.lowerAmount(used);
+				}
 				strandedFluids.remove(held.getFluid(), sendHeldFluid(held));
 			} else {
 				// It comes back here at once when there is no pipe to go to.
@@ -815,6 +826,11 @@ public class PipeTransportLogistics {
 	}
 
 	protected final void handleTileReachedServer_internal(LPTravelingItemServer arrivingItem, BlockEntity tile, Direction dir) {
+		if (arrivingItem.getDestinationUUID() != null) {
+			// Known by the UUID alone after a reload.
+			arrivingItem.checkIDFromUUID();
+			arrivingItem.announceAfterLoading(true);
+		}
 		if (getPipe() instanceof PipeItemsFluidSupplier) {
 			((PipeItemsFluidSupplier) getPipe()).endReached(arrivingItem, tile);
 			if (arrivingItem.getItemIdentifierStack().getStackSize() <= 0) {
@@ -823,7 +839,9 @@ public class PipeTransportLogistics {
 		}
 
 		markChunkModified(tile);
-		if (arrivingItem.getInfo() != null && arrivingItem.getArrived() && isRouted) {
+		// The other supplier has been told by endReached, of all that came.
+		if (arrivingItem.getInfo() != null && arrivingItem.getArrived() && isRouted
+				&& !(getPipe() instanceof PipeItemsFluidSupplier)) {
 			getRoutedPipe().notifyOfItemArival(arrivingItem.getInfo());
 		}
 		if (getPipe() instanceof FluidRoutedPipe) {

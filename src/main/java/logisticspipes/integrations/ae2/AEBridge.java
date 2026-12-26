@@ -17,10 +17,10 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.networking.crafting.ICraftingService;
-import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.KeyCounter;
 
+import logisticspipes.interfaces.routing.IRequestFluid;
 import logisticspipes.interfaces.routing.IRequestItems;
 import logisticspipes.inventory.ExternalBridges;
 import logisticspipes.inventory.SharedStorage;
@@ -29,12 +29,14 @@ import logisticspipes.proxy.SimpleServiceLocator;
 import logisticspipes.request.RequestTree;
 import logisticspipes.routing.ExitRoute;
 import logisticspipes.routing.IRouter;
+import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.item.ItemIdentifier;
 import logisticspipes.utils.item.ItemIdentifierStack;
 
 /**
  * Lets an AE2 network ask a Logistics Pipes network for items, through a Request Logistics Pipe on
- * one of its ME Interfaces.
+ * one of its ME Interfaces, and for fluids and chemicals through a Fluid Request Pipe. Below, "item" is
+ * either: a fluid is named by its container.
  *
  * <p>Everything the Logistics Pipes network can supply - what its providers hold and what it can
  * craft - is offered to the AE2 network as an emitable item, the way a level emitter with a crafting
@@ -52,9 +54,8 @@ import logisticspipes.utils.item.ItemIdentifierStack;
 final class AEBridge implements ExternalBridges.Bridge, ICraftingProvider {
 
     static final ExternalBridges.Factory FACTORY = (pipe, neighbor, side) ->
-        pipe instanceof IRequestItems && AE2Networks.findStorage(neighbor, side) != null
-            ? new AEBridge(pipe, neighbor, side)
-            : null;
+        (pipe instanceof IRequestItems || pipe instanceof IRequestFluid)
+            && AE2Networks.findStorage(neighbor, side) != null ? new AEBridge(pipe, neighbor, side) : null;
 
     /**
      * How often the offer is worked out again. Working it out walks the whole network, so not too
@@ -185,13 +186,23 @@ final class AEBridge implements ExternalBridges.Bridge, ICraftingProvider {
         IRouter router = pipe.getRouter();
         Set<ItemIdentifier> supplied = SharedStorage.withExcluded(grid, null, () -> {
             List<ExitRoute> routes = router.getIRoutersByCost();
-            Set<ItemIdentifier> items = new HashSet<>(SimpleServiceLocator.logisticsManager.getAvailableItems(routes).keySet());
-            items.addAll(SimpleServiceLocator.logisticsManager.getCraftableItems(routes));
+            Set<ItemIdentifier> items = new HashSet<>();
+            if (pipe instanceof IRequestFluid) {
+                SimpleServiceLocator.logisticsFluidManager.getAvailableFluid(routes)
+                    .forEach(fluid -> items.add(fluid.getFluid().getItemIdentifier()));
+                SimpleServiceLocator.logisticsFluidManager.getCraftableFluids(routes)
+                    .forEach(fluid -> items.add(fluid.getItemIdentifier()));
+            } else {
+                items.addAll(SimpleServiceLocator.logisticsManager.getAvailableItems(routes).keySet());
+                items.addAll(SimpleServiceLocator.logisticsManager.getCraftableItems(routes));
+                // A container stands for the fluid in it, which is for a fluid request pipe to offer.
+                items.removeIf(ItemIdentifier::isFluidContainer);
+            }
             return items;
         });
         Set<AEKey> keys = new HashSet<>();
         for (ItemIdentifier item : supplied) {
-            AEItemKey key = AEItemKey.of(item.makeNormalStack(1));
+            AEKey key = AEKeys.craftable(item);
             if (key != null) {
                 keys.add(key);
             }
@@ -214,7 +225,8 @@ final class AEBridge implements ExternalBridges.Bridge, ICraftingProvider {
         inFlight.keySet().removeIf(key -> crafting.getRequestedAmount(key) <= 0);
         for (AEKey key : offered) {
             long requested = crafting.getRequestedAmount(key);
-            if (requested <= 0 || !(key instanceof AEItemKey itemKey) || !answers(grid, key)) {
+            ItemIdentifier item = requested <= 0 ? null : AEKeys.itemOf(key);
+            if (item == null || !answers(grid, key)) {
                 continue;
             }
             InFlight sent = inFlight.computeIfAbsent(key, k -> new InFlight());
@@ -232,14 +244,21 @@ final class AEBridge implements ExternalBridges.Bridge, ICraftingProvider {
                 continue;
             }
             int amount = (int) Math.min(missing, Integer.MAX_VALUE);
-            ItemIdentifier item = ItemIdentifier.get(itemKey.getReadOnlyStack());
             // The AE2 network asks because it has none and cannot make it: leave it out for this
             // item, or the request would go straight back to it.
-            int promised = SharedStorage.withExcluded(grid, item,
-                () -> RequestTree.request(new ItemIdentifierStack(item, amount), (IRequestItems) pipe, null, true,
-                    false, false, false, RequestTree.defaultRequestFlags, null));
-            sent.amount += promised;
+            sent.amount += SharedStorage.withExcluded(grid, item, () -> request(item, amount));
         }
+    }
+
+    /**
+     * Requests as much of {@code amount} as there is, and returns how much that is.
+     */
+    private int request(ItemIdentifier item, int amount) {
+        if (pipe instanceof IRequestFluid destination) {
+            return RequestTree.requestFluidPartial(FluidIdentifier.get(item), amount, destination, null);
+        }
+        return RequestTree.request(new ItemIdentifierStack(item, amount), (IRequestItems) pipe, null, true,
+            false, false, false, RequestTree.defaultRequestFlags, null);
     }
 
     private void detach() {

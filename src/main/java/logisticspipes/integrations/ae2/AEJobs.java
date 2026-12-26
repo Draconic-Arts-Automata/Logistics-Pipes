@@ -14,7 +14,7 @@ import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.CraftingJobStatus;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingPlan;
-import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import com.google.common.collect.MapMaker;
@@ -49,10 +49,10 @@ final class AEJobs {
         @Nullable Direction side) {
         GenericStack output = plan.finalOutput();
         for (ICraftingCPU cpu : grid.getCraftingService().getCpus()) {
-            if (outputOf(cpu) == output && output.what() instanceof AEItemKey key) {
+            if (outputOf(cpu) == output) {
                 UUID order = UUID.randomUUID();
                 CLAIMS.put(output, order);
-                CpuJob job = new CpuJob(order, key, output.amount(), level, interfacePos, side);
+                CpuJob job = new CpuJob(order, output.what(), output.amount(), level, interfacePos, side);
                 job.cpu = cpu;
                 job.output = output;
                 return job;
@@ -65,7 +65,7 @@ final class AEJobs {
      * Follows a job from before a reload, or returns null when {@code reference} is not one of ours.
      */
     @Nullable
-    static FollowedJob resume(AEItemKey key, String reference, Level level, BlockPos interfacePos,
+    static FollowedJob resume(AEKey key, String reference, Level level, BlockPos interfacePos,
         @Nullable Direction side) {
         String[] parts = reference.split("/");
         if (parts.length != 2) {
@@ -87,7 +87,7 @@ final class AEJobs {
     private static final class CpuJob extends FollowedJob {
 
         private final UUID order;
-        private final AEItemKey key;
+        private final AEKey key;
         private final long amount;
         private final Level level;
         private final BlockPos interfacePos;
@@ -99,7 +99,7 @@ final class AEJobs {
         @Nullable
         private GenericStack output;
 
-        private CpuJob(UUID order, AEItemKey key, long amount, Level level, BlockPos interfacePos,
+        private CpuJob(UUID order, AEKey key, long amount, Level level, BlockPos interfacePos,
             @Nullable Direction side) {
             this.order = order;
             this.key = key;

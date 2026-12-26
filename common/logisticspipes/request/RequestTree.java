@@ -223,17 +223,17 @@ public class RequestTree extends RequestTreeNode {
 	private static int requestFluid(FluidIdentifier liquid, int amount, IRequestFluid pipe, RequestLog log, boolean acceptPartial) {
 		FluidResource req = new FluidResource(liquid, amount, pipe);
 		RequestTree request = new RequestTree(req, null, RequestTree.defaultRequestFlags, null);
-		if (request.isDone() || acceptPartial) {
-			request.fullFill();
+		// Before the tree is filled out below, which promises what is missing to list its ingredients.
+		int promised = request.getPromiseAmount();
+		if (request.isDone() || (acceptPartial && promised > 0)) {
+			LinkedLogisticsOrderList list = request.fullFillAll();
 			if (log != null) {
-				log.handleSucessfullRequestOf(req.copyForDisplayWith(req.getRequestedAmount()), null);
+				log.handleSucessfullRequestOf(req.copyForDisplayWith(req.getRequestedAmount()), list);
 			}
-			return request.getPromiseAmount();
-		} else {
-			if (log != null) {
-				request.sendMissingMessage(log);
-			}
-			return request.getPromiseAmount();
+		} else if (log != null) {
+			request.recurseFailedRequestTree();
+			request.sendMissingMessage(log);
 		}
+		return promised;
 	}
 }

@@ -10,11 +10,12 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import logisticspipes.pipes.basic.CoreRoutedPipe;
+import network.rs485.logisticspipes.connection.Adjacent;
 import network.rs485.logisticspipes.connection.NeighborTileEntity;
 
 /**
- * Lets an external storage system ask a Logistics Pipes network for items. A requesting pipe next to
- * such a system's access point - a Request Logistics Pipe on an ME Interface - holds a bridge, through
+ * Lets an external storage system ask a Logistics Pipes network for items, or fluids. A requesting pipe next
+ * to such a system's access point - a Request Logistics Pipe on an ME Interface - holds a bridge, through
  * which the system sees what the network can supply and makes requests that the pipe then receives
  * and puts into the system.
  *
@@ -80,7 +81,9 @@ public final class ExternalBridges {
                 return;
             }
             Map<Direction, BlockEntity> neighbors = new EnumMap<>(Direction.class);
-            for (NeighborTileEntity<BlockEntity> neighbor : pipe.getAvailableAdjacent().inventories()) {
+            Adjacent adjacent = pipe.getAvailableAdjacent();
+            for (NeighborTileEntity<BlockEntity> neighbor : pipe.isFluidPipe() ? adjacent.fluidTanks()
+                : adjacent.inventories()) {
                 neighbors.put(neighbor.getDirection(), neighbor.getTileEntity());
             }
             for (Direction direction : Direction.values()) {

@@ -213,6 +213,12 @@ dependencies {
         localRuntime "curse.maven:mekanism-268560:$mekanism_id"
     }
 
+    compileOnly "curse.maven:applied-mekanistics-574300:$appmek_id"
+    // It needs Mekanism; -PwithoutAppMek tests that the mod does without it alone.
+    if (!project.hasProperty('withoutMekanism') && !project.hasProperty('withoutAppMek')) {
+        localRuntime "curse.maven:applied-mekanistics-574300:$appmek_id"
+    }
+
     compileOnly "curse.maven:entangled-301034:$entangled_id"
     compileOnly "maven.modrinth:supermartijn642s-core-lib:$sm_core_lib_version"
     localRuntime "curse.maven:entangled-301034:$entangled_id"

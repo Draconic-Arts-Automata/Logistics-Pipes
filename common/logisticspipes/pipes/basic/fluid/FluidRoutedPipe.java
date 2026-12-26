@@ -1,6 +1,5 @@
 package logisticspipes.pipes.basic.fluid;
 
-import logisticspipes.utils.SafeNbt;
 import java.util.List;
 import javax.annotation.Nullable;
 import logisticspipes.LogisticsPipes;
@@ -12,7 +11,6 @@ import logisticspipes.pipes.basic.LogisticsTileGenericPipe;
 import logisticspipes.proxy.MainProxy;
 import logisticspipes.proxy.SimpleServiceLocator;
 import logisticspipes.routing.ItemRoutingInformation;
-import logisticspipes.routing.order.LogisticsFluidOrderManager;
 import logisticspipes.routing.order.LogisticsOrderManager;
 import logisticspipes.textures.Textures;
 import logisticspipes.textures.Textures.TextureType;
@@ -25,8 +23,6 @@ import logisticspipes.utils.FluidIdentifierStack;
 import logisticspipes.utils.item.ItemIdentifierStack;
 import logisticspipes.utils.tuples.Pair;
 import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -36,8 +32,6 @@ import network.rs485.logisticspipes.connection.LPNeighborTileEntityKt;
 import network.rs485.logisticspipes.connection.NeighborTileEntity;
 
 public abstract class FluidRoutedPipe extends CoreRoutedPipe {
-
-	private LogisticsFluidOrderManager orderFluidManager;
 
 	public FluidRoutedPipe(Item item) {
 		super(new PipeFluidTransportLogistics(), item);
@@ -237,6 +231,33 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 		return liquid.getAmount() - left.getAmount();
 	}
 
+	/**
+	 * Offers this pipe what it holds and nobody wants. By default it is not its business: the fluid was on its
+	 * way to somewhere else, and does not belong into the tanks here.
+	 *
+	 * @return how much went into the tanks beside the pipe; {@code held} is left as it is
+	 */
+	public int useHeldFluid(FluidIdentifierStack held) {
+		return 0;
+	}
+
+	/**
+	 * Puts {@code held} into the tanks beside the pipe that have this very fluid in them already.
+	 */
+	protected final int fillTanksWithSameFluid(FluidIdentifierStack held) {
+		FluidIdentifierStack left = held.getFluid().makeFluidIdentifierStack(held.getAmount());
+		for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> tank : PipeFluidUtil.INSTANCE.getAdjacentTanks(this, false)) {
+			if (left.getAmount() <= 0) {
+				break;
+			}
+			if (tank.getValue2().canHold(left.getFluid())
+					&& tank.getValue2().tanks().anyMatch(content -> content.getFluid().equals(left.getFluid()))) {
+				left.lowerAmount(tank.getValue2().fill(left, true));
+			}
+		}
+		return held.getAmount() - left.getAmount();
+	}
+
 	public boolean endReached(LPTravelingItemServer arrivingItem, BlockEntity tile) {
 		if (canInsertToTanks() && MainProxy.isServer(getWorld())) {
 			getCacheHolder().trigger(CacheTypes.Inventory);
@@ -277,40 +298,8 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 		return false;
 	}
 
-	public LogisticsFluidOrderManager getFluidOrderManager() {
-		orderFluidManager = orderFluidManager != null ? orderFluidManager : new LogisticsFluidOrderManager(this);
-		return orderFluidManager;
-	}
-
 	@Override
 	public LogisticsOrderManager<?, ?> getOrderManager() {
 		return getFluidOrderManager();
-	}
-
-	@Override
-	public boolean hasWorkToSave() {
-		return super.hasWorkToSave() || (orderFluidManager != null && orderFluidManager.hasOrdersToSave());
-	}
-
-	@Override
-	public void writeToNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider) {
-		super.writeToNBT(nbttagcompound, provider);
-		if (orderFluidManager != null) {
-			SafeNbt.part(() -> "the orders of " + this, () -> orderFluidManager.writeToNBT(nbttagcompound, provider));
-		}
-	}
-
-	@Override
-	public void readFromNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider) {
-		super.readFromNBT(nbttagcompound, provider);
-		SafeNbt.part(() -> "the orders of " + this, () -> getFluidOrderManager().readFromNBT(nbttagcompound, provider));
-	}
-
-	@Override
-	protected void restoreSavedOrders() {
-		super.restoreSavedOrders();
-		if (orderFluidManager != null) {
-			orderFluidManager.restoreSavedOrders();
-		}
 	}
 }

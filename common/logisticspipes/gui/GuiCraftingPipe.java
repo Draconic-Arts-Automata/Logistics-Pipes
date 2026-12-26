@@ -41,6 +41,7 @@ import network.rs485.logisticspipes.util.TextUtil;
 public class GuiCraftingPipe extends ModuleBaseGui {
 
 	private static final String PREFIX = "gui.crafting.";
+	private static final String[] FLUID_STEPS = { "1", "10", "100", "1000" };
 
 	@Getter
 	private final ModuleCrafter craftingModule;
@@ -54,6 +55,9 @@ public class GuiCraftingPipe extends ModuleBaseGui {
 	private final int cleanupSize;
 	private final int[] fluidSlotIDs;
 	private final int byproductSlotID;
+	private final int[] fluidProductSlots;
+	private final int[] fluidProductSlotIDs;
+	private final AbstractButton[][] fluidProductButtons;
 	private final int[] cleanupSlotIDs;
 	private final PropertyLayer propertyLayer;
 	private final ValuePropertyOverlay<Boolean, BooleanProperty> cleanupModeIsExcludeOverlay;
@@ -116,7 +120,14 @@ public class GuiCraftingPipe extends ModuleBaseGui {
 				? extensionControllerLeft.registerControlledSlot(this.menu.slots.get(byproductBase))
 				: -1;
 		cleanupSlotIDs = new int[cleanupSize * 3];
-		int cleanupBase = byproductBase + (hasByproductExtractor ? 1 : 0);
+		fluidProductSlots = ModuleCrafter.getFluidProductSlots(liquidCrafter, hasByproductExtractor);
+		fluidProductSlotIDs = new int[fluidProductSlots.length];
+		fluidProductButtons = new AbstractButton[fluidProductSlots.length][FLUID_STEPS.length * 2];
+		int fluidProductBase = byproductBase + (hasByproductExtractor ? 1 : 0);
+		for (int i = 0; i < fluidProductSlots.length; i++) {
+			fluidProductSlotIDs[i] = extensionControllerLeft.registerControlledSlot(this.menu.slots.get(fluidProductBase + i));
+		}
+		int cleanupBase = fluidProductBase + fluidProductSlots.length;
 		for (int i = 0; i < cleanupSize * 3; i++) {
 			cleanupSlotIDs[i] = extensionControllerLeft.registerControlledSlot(this.menu.slots.get(cleanupBase + i));
 		}
@@ -160,6 +171,11 @@ public class GuiCraftingPipe extends ModuleBaseGui {
 
 		if (hasByproductExtractor) {
 			dummy.addDummySlot(10, -26, 29);
+		}
+
+		int[] fluidProductSlots = ModuleCrafter.getFluidProductSlots(liquidCrafter, hasByproductExtractor);
+		for (int i = 0; i < fluidProductSlots.length; i++) {
+			dummy.addFluidSlot(fluidProductSlots[i], module.liquidInventory, (i - fluidProductSlots.length) * 40 + 11, 36);
 		}
 
 		for (int y = 0; y < cleanupSize; y++) {
@@ -235,6 +251,20 @@ public class GuiCraftingPipe extends ModuleBaseGui {
 			ByproductExtension byproductExtension = new ByproductExtension();
 			byproductExtension.registerSlot(byproductSlotID);
 			extensionControllerLeft.addExtension(byproductExtension);
+		}
+		if (fluidProductSlots.length > 0) {
+			FluidProductExtension productExtension = new FluidProductExtension();
+			for (int i = 0; i < fluidProductSlots.length; i++) {
+				int left = leftPos + (i - fluidProductSlots.length) * 40;
+				for (int j = 0; j < FLUID_STEPS.length * 2; j++) {
+					boolean more = j < FLUID_STEPS.length;
+					fluidProductButtons[i][j] = addRenderableWidget(new SmallGuiButton(100 + 10 * fluidProductSlots[i] + j,
+							left + (more ? 22 : 8), topPos + 77 + 20 * (j % FLUID_STEPS.length), 10, 10, more ? "+" : "-"));
+					productExtension.registerButton(extensionControllerLeft.registerControlledButton(fluidProductButtons[i][j]));
+				}
+				productExtension.registerSlot(fluidProductSlotIDs[i]);
+			}
+			extensionControllerLeft.addExtension(productExtension);
 		}
 		if (cleanupSize > 0) {
 			CleanupExtension cleanupExtension = new CleanupExtension();
@@ -531,6 +561,55 @@ public class GuiCraftingPipe extends ModuleBaseGui {
 			if (isFullyExtended()) {
 				LPGuiGraphics.drawBigSlotBackground(guiGraphics, left + 9, top + 20);
 			}
+		}
+	}
+
+	/**
+	 * The fluids that one run of the recipe makes.
+	 */
+	private final class FluidProductExtension extends GuiExtension {
+
+		@Override
+		public int getFinalWidth() {
+			return 2 + fluidProductSlots.length * 40;
+		}
+
+		@Override
+		public int getFinalHeight() {
+			return 155;
+		}
+
+		@Override
+		public void renderForeground(GuiGraphics guiGraphics, int left, int top) {
+			if (!isFullyExtended()) {
+				return;
+			}
+			for (int i = 0; i < fluidProductSlots.length; i++) {
+				int slot = fluidProductSlots[i];
+				int column = left + i * 40;
+				String title = TextUtil.getTrimmedString(TextUtil.translate(PREFIX
+						+ (slot == ModuleCrafter.FLUID_PRODUCT_SLOT ? "FluidOutput" : "FluidExtra")), 38, minecraft.font, "...");
+				drawCentered(guiGraphics, title, column, top + 6);
+				LPGuiGraphics.drawSlotBackground(guiGraphics, column + 12, top + 31);
+				drawCentered(guiGraphics, liquidAmountsOverlay.read(amounts -> amounts.get(slot).toString()), column, top + 52);
+				boolean chosen = !craftingModule.liquidInventory.getItem(slot).isEmpty();
+				for (int j = 0; j < FLUID_STEPS.length; j++) {
+					drawCentered(guiGraphics, FLUID_STEPS[j], column, top + 65 + 20 * j);
+				}
+				for (AbstractButton button : fluidProductButtons[i]) {
+					button.active = chosen;
+				}
+				if (!chosen) {
+					guiGraphics.fill(column + 3, top + 62, column + 42, top + 150, 0xAA8B8B8B);
+				}
+				if (i > 0) {
+					guiGraphics.fill(column + 2, top + 3, column + 3, top + 150, 0xff8B8B8B);
+				}
+			}
+		}
+
+		private void drawCentered(GuiGraphics guiGraphics, String text, int left, int top) {
+			guiGraphics.drawString(minecraft.font, text, left + 22 - font.width(text) / 2, top, 0x404040, false);
 		}
 	}
 

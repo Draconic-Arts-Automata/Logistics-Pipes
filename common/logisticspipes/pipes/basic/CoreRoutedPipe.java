@@ -8,6 +8,8 @@
 package logisticspipes.pipes.basic;
 
 import net.minecraft.nbt.Tag;
+import logisticspipes.interfaces.ITankUtil;
+import logisticspipes.pipes.PipeFluidUtil;
 import logisticspipes.proxy.LPRegistries;
 import logisticspipes.utils.SafeNbt;
 import java.util.ArrayList;
@@ -174,6 +176,10 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 
     @Nullable
 	protected LogisticsItemOrderManager orderItemManager = null;
+	@Nullable
+	private LogisticsFluidOrderManager orderFluidManager = null;
+	@Nullable
+	private Boolean tookFluidsFromMachine = null;
 	protected int throttleTime = 20;
 	protected IPipeSign[] signItem = new IPipeSign[6];
 	private boolean recheckConnections = false;
@@ -370,7 +376,8 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 	 * Whether there is anything under way that has to be saved: things to send, or orders to fill.
 	 */
 	public boolean hasWorkToSave() {
-		return !sendQueue.isEmpty() || (orderItemManager != null && orderItemManager.hasOrdersToSave());
+		return !sendQueue.isEmpty() || (orderItemManager != null && orderItemManager.hasOrdersToSave())
+				|| (orderFluidManager != null && orderFluidManager.hasOrdersToSave());
 	}
 
 	//When Recreating the Item from the TE version we have the same hashCode but a different instance so we need to refresh this
@@ -540,6 +547,9 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 			return;
 		}
 		checkTexturePowered();
+		if (isNthTick(6)) {
+			checkTankConnections();
+		}
 		if (!isEnabled()) {
 			return;
 		}
@@ -849,6 +859,9 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 		if (orderItemManager != null) {
 			SafeNbt.part(() -> "the orders of " + this, () -> orderItemManager.writeToNBT(nbttagcompound, provider));
 		}
+		if (orderFluidManager != null) {
+			SafeNbt.part(() -> "the fluid orders of " + this, () -> orderFluidManager.writeToNBT(nbttagcompound, provider));
+		}
 
 		ListTag sendqueue = new ListTag();
 		for (Triplet<IRoutedItem, Direction, ItemSendMode> p : sendQueue) {
@@ -905,6 +918,9 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 		if (orderItemManager != null) {
 			orderItemManager.restoreSavedOrders();
 		}
+		if (orderFluidManager != null) {
+			orderFluidManager.restoreSavedOrders();
+		}
 	}
 
 	@Override
@@ -926,6 +942,10 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 		powerHandler.readFromNBT(nbttagcompound.getCompound("powerHandler"));
 
 		SafeNbt.part(() -> "the orders of " + this, () -> getItemOrderManager().readFromNBT(nbttagcompound, provider));
+		if (orderFluidManager != null || nbttagcompound.contains(LogisticsFluidOrderManager.SAVE_KEY)) {
+			SafeNbt.part(() -> "the fluid orders of " + this,
+					() -> getFluidOrderManager().readFromNBT(nbttagcompound, provider));
+		}
 
 		sendQueue.clear();
 		ListTag sendqueue = nbttagcompound.getList("sendqueue", Tag.TAG_COMPOUND);
@@ -1136,7 +1156,35 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 	}
 
 	public boolean logisticsIsPipeConnected(BlockEntity tile, Direction dir) {
+		if (!takesFluidsFromMachine() || tile instanceof LogisticsTileGenericPipe) {
+			return false;
+		}
+		ITankUtil tank = PipeFluidUtil.INSTANCE.getTankUtilForTE(tile, dir.getOpposite());
+		return tank != null && tank.containsTanks();
+	}
+
+	/**
+	 * Whether this pipe takes a fluid or chemical out of the machine beside it, so that it also connects to
+	 * a block that has tanks and no inventory.
+	 */
+	protected boolean takesFluidsFromMachine() {
 		return false;
+	}
+
+	/**
+	 * Connects to the tanks beside the pipe, or lets them go, when a recipe starts or stops making a fluid.
+	 */
+	private void checkTankConnections() {
+		boolean takes = takesFluidsFromMachine();
+		if (tookFluidsFromMachine == null) {
+			// Just loaded: only this pipe has to look again.
+			if (takes) {
+				container.scheduleNeighborChange();
+			}
+		} else if (tookFluidsFromMachine != takes) {
+			connectionUpdate();
+		}
+		tookFluidsFromMachine = takes;
 	}
 
 	@Override
@@ -1617,6 +1665,16 @@ public abstract class CoreRoutedPipe extends CoreUnroutedPipe
 	public LogisticsItemOrderManager getItemOrderManager() {
 		orderItemManager = orderItemManager != null ? orderItemManager : new LogisticsItemOrderManager(this);
 		return orderItemManager;
+	}
+
+	@Override
+	public LogisticsFluidOrderManager getFluidOrderManager() {
+		orderFluidManager = orderFluidManager != null ? orderFluidManager : createFluidOrderManager();
+		return orderFluidManager;
+	}
+
+	protected LogisticsFluidOrderManager createFluidOrderManager() {
+		return new LogisticsFluidOrderManager(this);
 	}
 
 	public LogisticsOrderManager<?, ?> getOrderManager() {

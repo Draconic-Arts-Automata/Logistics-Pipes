@@ -29,6 +29,7 @@ public class LPConstants {
     public static final float BC_PIPE_MAX_POS = 0.75F;
 
     public static final String RS_MOD_ID = "refinedstorage";
+    public static final String APPLIED_MEKANISTICS_MOD_ID = "appmek";
     public static final String ENTANGLED_MOD_ID = "entangled";
     public static final String MEKANISM_MOD_ID = "mekanism";
 
