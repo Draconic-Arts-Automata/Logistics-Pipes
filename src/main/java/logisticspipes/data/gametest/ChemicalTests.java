@@ -1,6 +1,7 @@
 package logisticspipes.data.gametest;
 
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Predicate;
 
 import net.minecraft.core.BlockPos;
@@ -539,6 +540,34 @@ public final class ChemicalTests {
     @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = LONG_TIMEOUT)
     public static void radioactiveFarEndRemovedAfterStart(GameTestHelper helper) {
         farEnd(helper, WASTE, FarEnd.REMOVED);
+    }
+
+    /**
+     * The far end starts while the routing threads are busy. What waits for it goes on by itself.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, batch = "busyChemicals", timeoutTicks = LONG_TIMEOUT)
+    public static void chemicalsGoOnWhenRoutingIsBusy(GameTestHelper helper) {
+        placeLine(helper, HYDROGEN, 40_000, HYDROGEN, 0);
+        Runnable[] start = new Runnable[1];
+        CountDownLatch release = new CountDownLatch(1);
+        helper.startSequence()
+            .thenWaitUntil(() -> assertReady(helper, HYDROGEN))
+            .thenExecute(() -> request(helper, HYDROGEN, 30_000))
+            .thenWaitUntil(() -> assertTravelling(helper, 2))
+            .thenExecute(() -> start[0] = KeptContentTests.restart(helper, pos -> pos.getX() >= 3))
+            .thenIdle(150)
+            .thenExecute(() -> {
+                KeptContentTests.keepRoutingThreadsBusy(helper, release);
+                start[0].run();
+            })
+            .thenIdle(200)
+            .thenExecute(release::countDown)
+            .thenIdle(400)
+            .thenExecute(() -> {
+                assertNothingOutside(helper);
+                helper.assertValueEqual(amount(helper, store(REQUESTER, HYDROGEN), HYDROGEN), 30_000, "Requester");
+            })
+            .thenSucceed();
     }
 
     private enum FarEnd { LATE, NEVER, REMOVED }
