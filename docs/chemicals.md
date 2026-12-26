@@ -50,6 +50,7 @@ This holds for fluids as well, which used to be destroyed in most of these cases
 | What happens | What the content does |
 | --- | --- |
 | No pipe wants it, or its target is full or gone | It is kept inside the pipe it is in, saved with the world, and sent on when a pipe wants it |
+| A supplier pipe holds something it wants itself | It goes into the tank as soon as there is room, in parts if need be, up to the amount the pipe is set to, and counts as stock until then |
 | The world is reloaded | What travels, waits or is held in a pipe is loaded again |
 | An order is cancelled | What was not sent stays in the tank; what is on its way is kept as above |
 | The pipe is broken | It drops as filled fluid containers, one for each fluid or chemical |
