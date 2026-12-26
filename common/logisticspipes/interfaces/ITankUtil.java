@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
 
+import logisticspipes.inventory.IExternalCrafter;
 import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.FluidIdentifierStack;
 
@@ -55,6 +56,14 @@ public interface ITankUtil {
 	 * {@link logisticspipes.inventory.SharedStorage}.
 	 */
 	default @Nullable Object getSharedStorageKey() {
+		return null;
+	}
+
+	/**
+	 * The autocrafting system behind this tank, or null when there is none. It names a fluid by its container,
+	 * see {@link FluidIdentifier#getItemIdentifier()}.
+	 */
+	default @Nullable IExternalCrafter getExternalCrafter() {
 		return null;
 	}
 }

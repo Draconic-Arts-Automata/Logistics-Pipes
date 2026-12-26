@@ -34,6 +34,7 @@ import mekanism.common.tile.machine.TileEntityElectrolyticSeparator;
 
 import logisticspipes.LPConstants;
 import logisticspipes.interfaces.ITankUtil;
+import logisticspipes.modules.ModuleCrafter;
 import logisticspipes.network.NewGuiHandler;
 import logisticspipes.network.guis.pipe.FluidBasicGui;
 import logisticspipes.pipes.PipeFluidBasic;
@@ -862,9 +863,82 @@ public final class ChemicalTests {
         helper.succeed();
     }
 
+    /* Crafting */
+
+    /**
+     * A crafting pipe takes a chemical its recipe makes out of the machine, and brings it to the target.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void chemicalProduct(GameTestHelper helper) {
+        chemicalProduct(helper, HYDROGEN);
+    }
+
+    /**
+     * The same with nuclear waste, from one waste barrel to another, without a trace of radiation.
+     */
+    @GameTest(templateNamespace = LPConstants.ID, template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    public static void radioactiveProduct(GameTestHelper helper) {
+        chemicalProduct(helper, WASTE);
+    }
+
+    private static void chemicalProduct(GameTestHelper helper, FluidIdentifier product) {
+        LPTestHelper.placePowerJunction(helper, new BlockPos(0, 1, 1));
+        BlockPos logs = new BlockPos(1, 1, 1);
+        BlockPos crafterPos = new BlockPos(2, 1, 1);
+        var stock = LPTestHelper.placeBarrel(helper, logs.south(), new ItemStack(Items.OAK_LOG, 4));
+        var provider = LPTestHelper.placePipe(helper, logs,
+            new PipeItemsProviderLogistics(LPItems.PIPE_PROVIDER.get()));
+        var ingredients = LPTestHelper.placeBarrel(helper, crafterPos.north());
+        BlockPos machine = store(crafterPos, product);
+        placeStore(helper, machine, product, 0);
+        var crafter = LPTestHelper.placePipe(helper, crafterPos,
+            new PipeItemsCraftingLogistics(LPItems.PIPE_CRAFTING.get()));
+        LPTestHelper.addUpgrade(crafter, LPItems.UPGRADE_FLUID_CRAFTING);
+        var module = crafter.getLogisticsModule();
+        module.dummyInventory.setItem(0, new ItemStack(Items.OAK_LOG));
+        module.liquidInventory.setItem(ModuleCrafter.FLUID_PRODUCT_SLOT, product.getItemIdentifier().makeNormalStack(1));
+        module.liquidAmounts.set(ModuleCrafter.FLUID_PRODUCT_SLOT, 1000);
+        for (int x = 3; x < 5; x++) {
+            FluidTests.placeBasicPipe(helper, new BlockPos(x, 1, 1));
+        }
+        BlockPos target = store(REQUESTER, product);
+        placeStore(helper, target, product, 0);
+        FluidTests.placeRequester(helper, REQUESTER);
+        helper.startSequence()
+            .thenWaitUntil(() -> {
+                LPTestHelper.assertRouted(requester(helper), crafter);
+                LPTestHelper.assertRouted(crafter, provider);
+                LPTestHelper.assertPowered(requester(helper));
+                LPTestHelper.assertPowered(crafter);
+                LPTestHelper.assertPowered(provider);
+                LPTestHelper.assertInterestedIn(provider, Items.OAK_LOG);
+                LPTestHelper.assertInterestedIn(crafter, product.getItemIdentifier());
+                helper.assertFalse(crafter.getAvailableAdjacent().fluidTanks().isEmpty(), "Not connected to the tank");
+            })
+            .thenExecute(() -> {
+                helper.assertFalse(RequestTree.requestFluid(product, 5000, requester(helper), null),
+                    "Five buckets out of four logs were granted");
+                request(helper, product, 2500);
+            })
+            .thenWaitUntil(() -> LPTestHelper.assertCount(ingredients, Items.OAK_LOG, 3, "Machine"))
+            .thenExecute(() -> {
+                ingredients.clearContent();
+                placeStore(helper, machine, product, 3000);
+            })
+            .thenWaitUntil(() -> assertNearly(helper, target, product, 2500))
+            .thenIdle(60)
+            .thenExecute(() -> {
+                assertNearly(helper, target, product, 2500);
+                assertNearly(helper, machine, product, 500);
+                LPTestHelper.assertCount(stock, Items.OAK_LOG, 1, "Provider");
+                assertNothingOutside(helper);
+            })
+            .thenSucceed();
+    }
+
     /* Helpers */
 
-    private static FluidIdentifier chemical(String name) {
+    static FluidIdentifier chemical(String name) {
         return FluidIdentifier.getChemical(ResourceLocation.fromNamespaceAndPath("mekanism", name));
     }
 
@@ -909,7 +983,7 @@ public final class ChemicalTests {
         return chemical.isRadioactive() ? pipe.above() : pipe.south();
     }
 
-    private static void placeStore(GameTestHelper helper, BlockPos pos, FluidIdentifier chemical, int amount) {
+    static void placeStore(GameTestHelper helper, BlockPos pos, FluidIdentifier chemical, int amount) {
         if (chemical.isRadioactive()) {
             placeBarrel(helper, pos, amount);
         } else {
@@ -966,7 +1040,7 @@ public final class ChemicalTests {
             : LPTestHelper.blockEntity(helper, pos, TileEntityChemicalTank.class).getChemicalTank().getStack();
     }
 
-    private static int amount(GameTestHelper helper, BlockPos pos, FluidIdentifier chemical) {
+    static int amount(GameTestHelper helper, BlockPos pos, FluidIdentifier chemical) {
         var content = content(helper, pos);
         if (!content.isEmpty() && !content.getTypeRegistryName().equals(chemical.chemical)) {
             throw LPTestHelper.failure("%s is in the tank at %s", content, pos);
@@ -979,6 +1053,17 @@ public final class ChemicalTests {
         if (actual != expected) {
             throw LPTestHelper.failure("The tank at %s should hold %d mB of %s, holds %d", pos, expected, chemical,
                 actual);
+        }
+    }
+
+    /**
+     * Allows for what decays in a waste barrel in the meantime.
+     */
+    private static void assertNearly(GameTestHelper helper, BlockPos pos, FluidIdentifier chemical, int expected) {
+        int actual = amount(helper, pos, chemical);
+        if (actual > expected || actual < expected - (chemical.isRadioactive() ? 50 : 0)) {
+            throw LPTestHelper.failure("The tank at %s should hold about %d mB of %s, holds %d", pos, expected,
+                chemical, actual);
         }
     }
 

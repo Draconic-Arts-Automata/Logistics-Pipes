@@ -50,7 +50,7 @@ public class MekanismChemicals implements IChemicalSupport {
     /**
      * An empty stack for a chemical that is not in the game any more.
      */
-    static ChemicalStack toStack(FluidIdentifierStack stack) {
+    public static ChemicalStack toStack(FluidIdentifierStack stack) {
         Chemical chemical = MekanismChemicals.find(stack.getFluid().chemical);
         return chemical == null || stack.getAmount() <= 0 ? ChemicalStack.EMPTY
             : new ChemicalStack(chemical, stack.getAmount());

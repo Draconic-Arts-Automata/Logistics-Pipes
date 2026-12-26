@@ -563,7 +563,7 @@ public final class AE2BridgeTests {
      * on the cell, and a 1k crafting storage, which is a crafting CPU by itself. The blocks have to
      * touch each other in a chain, as AE2 devices connect to the devices they touch.
      */
-    private static void placeMeNetwork(GameTestHelper helper, BlockPos meInterface, BlockPos energyCell,
+    static void placeMeNetwork(GameTestHelper helper, BlockPos meInterface, BlockPos energyCell,
         BlockPos cpu) {
         // On top of the cell: a drive does not connect through its front, which faces north.
         BlockPos drive = energyCell.above();
@@ -575,7 +575,7 @@ public final class AE2BridgeTests {
             .setItemDirect(0, AEItems.ITEM_CELL_1K.stack());
     }
 
-    private static IGrid grid(BlockPos meInterface, GameTestHelper helper) {
+    static IGrid grid(BlockPos meInterface, GameTestHelper helper) {
         IGrid grid = AE2Networks.findActiveGrid(LPTestHelper.blockEntity(helper, meInterface, BlockEntity.class), null);
         if (grid == null) {
             throw LPTestHelper.failure("No active AE2 network behind the interface at %s", meInterface);
@@ -583,7 +583,7 @@ public final class AE2BridgeTests {
         return grid;
     }
 
-    private static void assertGridReady(GameTestHelper helper, BlockPos meInterface) {
+    static void assertGridReady(GameTestHelper helper, BlockPos meInterface) {
         IGrid grid = grid(meInterface, helper);
         helper.assertTrue(grid.getEnergyService().isNetworkPowered(), "AE2 network unpowered");
         helper.assertFalse(grid.getCraftingService().getCpus().isEmpty(), "No crafting CPU yet");
@@ -617,7 +617,7 @@ public final class AE2BridgeTests {
             IActionSource::empty, key(item), amount, CalculationStrategy.REPORT_MISSING_ITEMS);
     }
 
-    private static void submit(GameTestHelper helper, BlockPos meInterface, Future<ICraftingPlan> future) {
+    static void submit(GameTestHelper helper, BlockPos meInterface, Future<ICraftingPlan> future) {
         ICraftingPlan plan;
         try {
             plan = future.get();
@@ -644,7 +644,7 @@ public final class AE2BridgeTests {
     }
 
     @SuppressWarnings("unchecked")
-    private static Future<ICraftingPlan>[] newPlanHolder() {
+    static Future<ICraftingPlan>[] newPlanHolder() {
         return (Future<ICraftingPlan>[]) new Future<?>[1];
     }
 }

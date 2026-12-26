@@ -1,10 +1,7 @@
 package logisticspipes.utils;
 
-import java.util.Objects;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
-
-import net.neoforged.neoforge.fluids.FluidStack;
 
 import logisticspipes.interfaces.ITankUtil;
 
@@ -30,24 +27,25 @@ public abstract class NetworkTankUtil implements ITankUtil {
     private static final int UNLIMITED = Integer.MAX_VALUE;
 
     /**
-     * Every fluid currently stored, amounts already clamped into int range.
+     * Everything currently stored, amounts already clamped into int range.
      */
-    protected abstract Stream<FluidStack> storedFluids();
+    protected abstract Stream<FluidIdentifierStack> stored();
 
     /**
-     * @return how much of {@code stack} the network accepted, or would accept when simulating.
+     * @return how much of {@code amount} the network accepted, or would accept when simulating; 0 for a
+     *         chemical when the network does not hold those.
      */
-    protected abstract int insert(FluidStack stack, boolean simulate);
+    protected abstract int insert(FluidIdentifier fluid, int amount, boolean simulate);
 
     /**
-     * @return how much of {@code stack} the network gave up, or would give up when simulating.
+     * @return how much of {@code amount} the network gave up, or would give up when simulating.
      */
-    protected abstract int extract(FluidStack stack, boolean simulate);
+    protected abstract int extract(FluidIdentifier fluid, int amount, boolean simulate);
 
     /**
      * @return how much of that fluid the network holds.
      */
-    protected abstract long storedAmount(FluidStack probe);
+    protected abstract long storedAmount(FluidIdentifier fluid);
 
     /**
      * Always true. A network that could not be talked to never gets this far -- the handler returns
@@ -61,20 +59,13 @@ public abstract class NetworkTankUtil implements ITankUtil {
 
     @Override
     public int fill(FluidIdentifierStack stack, boolean doFill) {
-        return stack.getFluid().isChemical() ? 0 : insert(stack.makeFluidStack(), !doFill);
+        return stack.getAmount() <= 0 ? 0 : insert(stack.getFluid(), stack.getAmount(), !doFill);
     }
 
     @Override
     public @Nullable FluidIdentifierStack drain(FluidIdentifierStack stack, boolean doDrain) {
-        if (stack.getFluid().isChemical()) {
-            return null;
-        }
-        FluidStack wanted = stack.makeFluidStack();
-        int drained = extract(wanted, !doDrain);
-        if (drained <= 0) {
-            return null;
-        }
-        return stack.getFluid().makeFluidIdentifierStack(drained);
+        int drained = stack.getAmount() <= 0 ? 0 : extract(stack.getFluid(), stack.getAmount(), !doDrain);
+        return drained <= 0 ? null : stack.getFluid().makeFluidIdentifierStack(drained);
     }
 
     /**
@@ -83,35 +74,27 @@ public abstract class NetworkTankUtil implements ITankUtil {
      */
     @Override
     public @Nullable FluidIdentifierStack drain(int amount, boolean doDrain) {
-        if (amount <= 0) {
-            return null;
-        }
-        FluidStack first = storedFluids().findFirst().orElse(FluidStack.EMPTY);
-        if (first.isEmpty()) {
-            return null;
-        }
-        FluidStack wanted = first.copy();
-        wanted.setAmount(amount);
-        int drained = extract(wanted, !doDrain);
-        if (drained <= 0) {
-            return null;
-        }
-        FluidIdentifier ident = FluidIdentifier.get(first);
-        return ident == null ? null : ident.makeFluidIdentifierStack(drained);
+        FluidIdentifierStack first = stored().findFirst().orElse(null);
+        return first == null ? null : drain(first.getFluid().makeFluidIdentifierStack(amount), doDrain);
     }
 
     @Override
     public Stream<FluidIdentifierStack> tanks() {
-        return storedFluids().map(FluidIdentifierStack::getFromStack).filter(Objects::nonNull);
+        return stored();
+    }
+
+    @Override
+    public boolean canHold(FluidIdentifier fluid) {
+        return !fluid.isChemical() || insert(fluid, 1, true) > 0;
     }
 
     @Override
     public boolean canDrain(FluidIdentifier fluid) {
-        return !fluid.isChemical() && storedAmount(fluid.makeFluidStack(1)) > 0;
+        return storedAmount(fluid) > 0;
     }
 
     @Override
     public int getFreeSpaceInsideTank(FluidIdentifier type) {
-        return type.isChemical() ? 0 : insert(type.makeFluidStack(NetworkTankUtil.UNLIMITED), true);
+        return insert(type, NetworkTankUtil.UNLIMITED, true);
     }
 }
