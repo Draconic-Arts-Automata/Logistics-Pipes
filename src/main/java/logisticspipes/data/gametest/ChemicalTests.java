@@ -963,6 +963,8 @@ public final class ChemicalTests {
                     container(chemical, 1000), PROVIDER, new BlockPos(3, 1, 1), REQUESTER,
                     chemical.isRadioactive() ? Direction.UP : Direction.SOUTH));
             })
+            .thenIdle(12)
+            .thenExecuteFor(25, () -> KeptContentTests.lookNow(helper, REQUESTER))
             .thenWaitUntil(() -> assertNearly(helper, store(REQUESTER, chemical), chemical, 12_000))
             .thenIdle(300)
             .thenExecute(() -> {
@@ -1002,7 +1004,10 @@ public final class ChemicalTests {
             .thenIdle(300)
             .thenExecute(() -> {
                 assertNearly(helper, store(REQUESTER, chemical), chemical, 12_000);
-                assertNearly(helper, store(PROVIDER, chemical), chemical, 1000);
+                // Of the waste, what decayed meanwhile was ordered as well.
+                int left = amount(helper, store(PROVIDER, chemical), chemical);
+                helper.assertTrue(left <= 1000 && left >= (chemical.isRadioactive() ? 800 : 1000),
+                    "The provider should have about 1000 mB left, has " + left);
             })
             .thenSucceed();
     }

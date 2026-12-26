@@ -2,6 +2,7 @@ package logisticspipes.logisticspipes;
 
 import java.util.LinkedList;
 
+import logisticspipes.pipes.PipeItemsFluidSupplier;
 import logisticspipes.pipes.basic.CoreRoutedPipe;
 import logisticspipes.pipes.basic.fluid.FluidRoutedPipe;
 import logisticspipes.routing.IRouter;
@@ -61,8 +62,9 @@ public class PipeTransportLayer extends TransportLayer {
 				.filter(neighbor -> {
 					if (router.isRoutedExit(neighbor.getDirection())) return false;
 					final CoreRoutedPipe routerPipe = router.getPipe();
-					// An item pipe can be connected to a tank for the fluids alone.
-					if (!(routerPipe instanceof FluidRoutedPipe) && !neighbor.canHandleItems()
+					// An item pipe can be connected to a tank for the fluids alone. One that empties buckets into it
+					// has to get them there.
+					if (!(routerPipe instanceof FluidRoutedPipe) && !(routerPipe instanceof PipeItemsFluidSupplier) && !neighbor.canHandleItems()
 							&& neighbor.canHandleFluids() && !neighbor.isLogisticsPipe()) {
 						return false;
 					}

@@ -1,5 +1,6 @@
 package logisticspipes.data.gametest;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -1272,6 +1273,28 @@ public final class KeptContentTests {
         }
     }
 
+    /**
+     * Makes a supplier look at its store at once. By itself it may do so when everything has arrived already, and
+     * would not notice then that it had miscounted what was on its way.
+     */
+    static void lookNow(GameTestHelper helper, BlockPos pos) {
+        var pipe = LPTestHelper.pipeAt(helper, pos, CoreRoutedPipe.class);
+        if (!(pipe.getLogisticsModule() instanceof ModuleActiveSupplier module)) {
+            pipe.throttledUpdateEntity();
+            return;
+        }
+        try {
+            Field offset = CoreRoutedPipe.class.getDeclaredField("delayOffset");
+            offset.setAccessible(true);
+            int before = offset.getInt(pipe);
+            offset.setInt(pipe, 100 - (int) (helper.getLevel().getGameTime() % 100));
+            module.tick();
+            offset.setInt(pipe, before);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static Direction exit(GameTestHelper helper, BlockPos from, BlockPos to) {
         var target = LPTestHelper.pipeAt(helper, to, CoreRoutedPipe.class).getRouter();
         var exit = LPTestHelper.pipeAt(helper, from, CoreRoutedPipe.class).getRouter()
@@ -1322,15 +1345,17 @@ public final class KeptContentTests {
             .thenExecute(() -> {
                 var supplier = LPTestHelper.pipeAt(helper, SUPPLIER, CoreRoutedPipe.class);
                 ((ModuleActiveSupplier) supplier.getLogisticsModule()).inventory
-                    .setItem(0, new ItemStack(Items.COBBLESTONE, 100));
+                    .setItem(0, new ItemStack(Items.COBBLESTONE, 96));
                 restart(helper, pos -> false, saved -> putEverywhere(helper, saved, new ItemStack(Items.COBBLESTONE, 8),
                     new BlockPos(1, 1, 1), new BlockPos(6, 1, 3), SUPPLIER, Direction.SOUTH));
             })
-            .thenWaitUntil(() -> assertBarrel(helper, targetPos, Items.COBBLESTONE, 100))
+            .thenIdle(12)
+            .thenExecuteFor(25, () -> lookNow(helper, SUPPLIER))
+            .thenWaitUntil(() -> assertBarrel(helper, targetPos, Items.COBBLESTONE, 96))
             .thenIdle(500)
             .thenExecute(() -> {
-                assertBarrel(helper, targetPos, Items.COBBLESTONE, 100);
-                assertBarrel(helper, sourcePos, Items.COBBLESTONE, 128 - (100 - PLACES * 8));
+                assertBarrel(helper, targetPos, Items.COBBLESTONE, 96);
+                assertBarrel(helper, sourcePos, Items.COBBLESTONE, 128 - (96 - PLACES * 8));
                 assertNothingDropped(helper);
             })
             .thenSucceed();
@@ -1356,6 +1381,8 @@ public final class KeptContentTests {
                 restart(helper, pos -> false, saved -> putEverywhere(helper, saved, new ItemStack(Items.WATER_BUCKET),
                     new BlockPos(1, 1, 1), new BlockPos(6, 1, 3), SUPPLIER, Direction.SOUTH));
             })
+            .thenIdle(12)
+            .thenExecuteFor(25, () -> lookNow(helper, SUPPLIER))
             .thenWaitUntil(() -> LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier"))
             .thenIdle(500)
             .thenExecute(() -> {
@@ -1382,6 +1409,8 @@ public final class KeptContentTests {
                 restart(helper, pos -> false, saved -> putEverywhere(helper, saved, water(1000),
                     new BlockPos(1, 1, 1), new BlockPos(6, 1, 3), SUPPLIER, Direction.SOUTH));
             })
+            .thenIdle(12)
+            .thenExecuteFor(25, () -> lookNow(helper, SUPPLIER))
             .thenWaitUntil(() -> LPTestHelper.assertTank(tank(helper, targetPos), Fluids.WATER, 12_000, "Supplier"))
             .thenIdle(500)
             .thenExecute(() -> {
