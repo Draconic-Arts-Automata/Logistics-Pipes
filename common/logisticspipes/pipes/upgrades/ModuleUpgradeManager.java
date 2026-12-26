@@ -187,7 +187,6 @@ public class ModuleUpgradeManager implements ISimpleInventoryEventHandler, ISlot
 
 	public void writeToNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider, String prefix) {
 		internalInv.writeToNBT(nbttagcompound, provider, "ModuleUpgradeInventory_" + prefix);
-		InventoryChanged(inv);
 	}
 
 	private boolean updateModule(int slot, IPipeUpgrade[] upgrades, Container inv) {

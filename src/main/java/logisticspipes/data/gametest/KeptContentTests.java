@@ -1,10 +1,14 @@
 package logisticspipes.data.gametest;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -35,11 +39,14 @@ import net.minecraft.world.level.chunk.storage.ChunkSerializer;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
+import logisticspipes.LPConfigs;
 import logisticspipes.LPConstants;
 import logisticspipes.modules.ModuleActiveSupplier;
 import logisticspipes.pipes.PipeFluidRequestLogistics;
@@ -51,6 +58,7 @@ import logisticspipes.pipes.PipeItemsSupplierLogistics;
 import logisticspipes.pipes.basic.CoreRoutedPipe;
 import logisticspipes.pipes.basic.LogisticsTileGenericPipe;
 import logisticspipes.proxy.SimpleServiceLocator;
+import logisticspipes.ticks.RoutingTableUpdateThread;
 import logisticspipes.utils.item.ItemIdentifier;
 import logisticspipes.utils.item.ItemIdentifierStack;
 import logisticspipes.utils.tuples.Pair;
@@ -237,6 +245,112 @@ public final class KeptContentTests {
             routed.setDestination(target);
             provider.queueRoutedItem(routed, Direction.SOUTH);
         }
+    }
+
+    /**
+     * The missing pipe of a line is put in while the threads that work out the routes are busy, and the pipes
+     * ask for their routes each tick, as those with waiting parcels do. Every pipe has to know the whole line
+     * afterwards: one that keeps an old table holds what is waiting in it until the next change to the network.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, batch = "busyRoutes", timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void routesKnownAfterReconnecting(GameTestHelper helper) {
+        BlockPos gap = new BlockPos(4, 1, 4);
+        List<BlockPos> ends = new ArrayList<>();
+        for (BlockPos pos : BlockPos.betweenClosed(1, 1, 1, 7, 1, 7)) {
+            if ((pos.getZ() == 4 || pos.getX() != 4) && !pos.equals(gap)) {
+                ends.add(pos.immutable());
+                FluidTests.placeBasicPipe(helper, pos.immutable());
+            }
+        }
+        CountDownLatch release = new CountDownLatch(1);
+        helper.startSequence()
+            .thenIdle(60)
+            .thenExecute(() -> {
+                keepRoutingThreadsBusy(helper, release);
+                FluidTests.placeBasicPipe(helper, gap);
+            })
+            .thenExecuteFor(60, () -> missingRoutes(helper, ends))
+            .thenExecute(release::countDown)
+            .thenIdle(100)
+            .thenExecute(() -> helper.assertValueEqual(missingRoutes(helper, ends), 0, "missing routes"))
+            .thenSucceed();
+    }
+
+    /**
+     * Parcels wait for a far end that starts while the routing threads are busy. They have to go on by
+     * themselves soon after, and not only at the next change to the network.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, batch = "busyItems", timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void parcelsGoOnWhenRoutingIsBusy(GameTestHelper helper) {
+        placeRequestLine(helper, 64);
+        Runnable[] startFarEnd = new Runnable[1];
+        CountDownLatch release = new CountDownLatch(1);
+        helper.startSequence()
+            .thenWaitUntil(() -> assertLineReady(helper, true))
+            .thenExecute(() -> queueDiamonds(helper))
+            .thenWaitUntil(() -> assertTravelling(helper, new BlockPos(2, 1, 1)))
+            .thenExecute(() -> startFarEnd[0] = restart(helper, pos -> pos.getX() >= 4))
+            .thenIdle(150)
+            .thenExecute(() -> {
+                keepRoutingThreadsBusy(helper, release);
+                startFarEnd[0].run();
+            })
+            .thenIdle(200)
+            .thenExecute(release::countDown)
+            .thenIdle(400)
+            .thenExecute(() -> {
+                assertBarrel(helper, new BlockPos(7, 1, 2), Items.DIAMOND, 60);
+                assertNothingDropped(helper);
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * Only one test at a time may do this: give each a batch of its own.
+     */
+    static void keepRoutingThreadsBusy(GameTestHelper helper, CountDownLatch release) {
+        for (int i = 0; i < LPConfigs.COMMON.MULTI_THREAD_NUMBER.getAsInt(); i++) {
+            CountDownLatch started = new CountDownLatch(1);
+            RoutingTableUpdateThread.add(new BusyTask(started, release));
+            try {
+                // One at a time, so that none is left in the queue, where it could not be compared.
+                helper.assertTrue(started.await(5, TimeUnit.SECONDS), "A routing thread did not start");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private record BusyTask(CountDownLatch started, CountDownLatch release) implements Runnable, Comparable<Object> {
+
+        @Override
+        public void run() {
+            started.countDown();
+            try {
+                release.await(20, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        @Override
+        public int compareTo(Object other) {
+            return -1;
+        }
+    }
+
+    private static int missingRoutes(GameTestHelper helper, List<BlockPos> pipes) {
+        int missing = 0;
+        for (BlockPos from : pipes) {
+            for (BlockPos to : List.of(new BlockPos(1, 1, 1), new BlockPos(7, 1, 7))) {
+                if (!LPTestHelper.pipeAt(helper, from, CoreRoutedPipe.class).getRouter().hasRoute(
+                    LPTestHelper.pipeAt(helper, to, CoreRoutedPipe.class).getRouter().getSimpleID(), true,
+                    ItemIdentifierStack.getFromStack(new ItemStack(Items.DIAMOND)).getItem())) {
+                    missing++;
+                }
+            }
+        }
+        return missing;
     }
 
     /**
@@ -463,6 +577,53 @@ public final class KeptContentTests {
                 assertBarrel(helper, new BlockPos(1, 1, 2), Items.COBBLESTONE, 32);
             })
             .thenSucceed();
+    }
+
+    /**
+     * A server saves a chunk while it unloads it. A pipe that updates its neighbours or itself then loads
+     * the chunk again, which can keep the server from ever stopping.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM)
+    public static void savingUpdatesNothing(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(4, 1, 4);
+        FluidTests.placeBasicPipe(helper, pos);
+        var placed = LPTestHelper.pipeAt(helper, pos, CoreRoutedPipe.class);
+        LPTestHelper.addUpgrade(placed, LPItems.UPGRADE_DISCONNECTION);
+        LPTestHelper.addUpgrade(placed, LPItems.UPGRADE_OPAQUE);
+        List<BlockPos> updates = new ArrayList<>();
+        Consumer<BlockEvent.NeighborNotifyEvent> listener = event -> {
+            if (event.getPos().equals(helper.absolutePos(pos))) {
+                updates.add(event.getPos());
+            }
+        };
+        helper.startSequence()
+            .thenIdle(20)
+            .thenExecute(() -> {
+                var pipe = LPTestHelper.blockEntity(helper, pos, LogisticsTileGenericPipe.class);
+                NeoForge.EVENT_BUS.addListener(BlockEvent.NeighborNotifyEvent.class, listener);
+                try {
+                    pipe.saveWithFullMetadata(helper.getLevel().registryAccess());
+                } finally {
+                    NeoForge.EVENT_BUS.unregister(listener);
+                }
+                helper.assertValueEqual(updates.size(), 0, "block updates while saving");
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * The pipes look at what is next to a block that changed, but they do not load a chunk for that.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM)
+    public static void blockUpdateLoadsNoChunk(GameTestHelper helper) {
+        // Far from everything, so that nothing else loads it.
+        BlockPos pos = helper.absolutePos(BlockPos.ZERO).offset(16 * 100, 0, 16 * 100);
+        var level = helper.getLevel();
+        helper.assertFalse(level.isLoaded(pos), "The chunk is loaded already");
+        NeoForge.EVENT_BUS.post(new BlockEvent.NeighborNotifyEvent(level, pos, Blocks.STONE.defaultBlockState(),
+            EnumSet.allOf(Direction.class), false));
+        helper.assertFalse(level.isLoaded(pos), "The block update loaded the chunk");
+        helper.succeed();
     }
 
     /**
