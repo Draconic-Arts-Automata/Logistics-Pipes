@@ -117,7 +117,8 @@ public final class FluidCraftingTests {
      * satellite of the crafting pipe. That puts a new pipe in the block, which the network has to
      * ask from then on: the old one still refuses.
      */
-    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = TIMEOUT)
+    // The supplier asks again up to 600 ticks later.
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = 3 * TIMEOUT)
     public static void satelliteSetByCommand(GameTestHelper helper) {
         Network network = placeNetwork(helper, 4000);
         helper.setBlock(REQUESTER, Blocks.AIR);

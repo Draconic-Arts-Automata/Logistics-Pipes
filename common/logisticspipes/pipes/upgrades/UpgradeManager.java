@@ -97,7 +97,6 @@ public class UpgradeManager implements ISimpleInventoryEventHandler, ISlotUpgrad
 		inv.writeToNBT(nbttagcompound, provider, "UpgradeInventory_");
 		sneakyInv.writeToNBT(nbttagcompound, provider, "SneakyUpgradeInventory_");
 		secInv.writeToNBT(nbttagcompound, provider, "SecurityInventory_");
-		InventoryChanged(inv);
 	}
 
 	private boolean updateModule(int slot, IPipeUpgrade[] upgrades, Container inv) {
