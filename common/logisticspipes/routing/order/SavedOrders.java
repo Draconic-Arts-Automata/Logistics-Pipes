@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
@@ -24,8 +25,9 @@ import net.minecraft.core.UUIDUtil;
  * Orders read back from a saved world, waiting for the pipes they go to.
  *
  * <p>A pipe can load before the pipes its orders go to, or those may be gone for good, so each
- * order is turned back into a live one only once its destination is loaded. Those still waiting
- * after a minute are given up.</p>
+ * order is turned back into a live one only once its destination is loaded. An order for a pipe that
+ * has not been seen since the server started goes on waiting, as its chunk can load at any time. One
+ * for a pipe that was there and is gone is given up after a minute.</p>
  *
  * @param <S> the saved form of an order
  */
@@ -53,15 +55,17 @@ final class SavedOrders<S> {
 	 * Tries every waiting order again; {@code restore} turns one into a live order and says whether
 	 * it could.
 	 */
-	void restore(Predicate<S> restore, ILPPositionProvider pos) {
+	void restore(Predicate<S> restore, Function<S, Target> target, ILPPositionProvider pos) {
 		if (pending.isEmpty()) {
 			return;
 		}
 		pending.removeIf(restore);
-		if (!pending.isEmpty() && --ticksLeft <= 0) {
-			LogisticsPipes.LOG.info("Dropping {} orders of the pipe at {}: the pipes they go to did not "
-					+ "come back after loading", pending.size(), pos.getLPPosition());
-			pending.clear();
+		if (pending.stream().noneMatch(order -> target.apply(order).isGone())) {
+			ticksLeft = PATIENCE_TICKS;
+		} else if (--ticksLeft <= 0) {
+			pending.removeIf(order -> target.apply(order).isGone());
+			LogisticsPipes.LOG.info("Dropped the orders of the pipe at {} for pipes that are gone",
+					pos.getLPPosition());
 		}
 	}
 
@@ -112,6 +116,15 @@ final class SavedOrders<S> {
 			IRouter found = SimpleServiceLocator.routerManager.getRouter(
 					SimpleServiceLocator.routerManager.getIDforUUID(router.get()));
 			return found == null ? null : found.getPipe();
+		}
+
+		/**
+		 * Whether the pipe was there since the server started, and is not any more.
+		 */
+		boolean isGone() {
+			return router.isEmpty() || (SimpleServiceLocator.routerManager.hasSeen(router.get())
+					&& SimpleServiceLocator.routerManager.getRouter(
+					SimpleServiceLocator.routerManager.getIDforUUID(router.get())) == null);
 		}
 
 		@Nullable

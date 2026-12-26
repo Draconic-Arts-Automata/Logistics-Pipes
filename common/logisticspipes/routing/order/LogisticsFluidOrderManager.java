@@ -112,7 +112,7 @@ public class LogisticsFluidOrderManager extends LogisticsOrderManager<LogisticsF
 	}
 
 	public void restoreSavedOrders() {
-		savedOrders.restore(this::restore, pos);
+		savedOrders.restore(this::restore, SavedFluidOrder::target, pos);
 	}
 
 	private boolean restore(SavedFluidOrder saved) {

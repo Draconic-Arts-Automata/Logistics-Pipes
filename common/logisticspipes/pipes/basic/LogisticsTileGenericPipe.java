@@ -391,7 +391,13 @@ public class LogisticsTileGenericPipe extends LPMicroblockTileEntity
 		if (coreState.pipeIdName != null && !coreState.pipeIdName.isEmpty()) {
 			pipeItem = BuiltInRegistries.ITEM.get(ResourceLocation.parse(coreState.pipeIdName));
 		}
+		CoreUnroutedPipe replaced = pipe;
 		pipe = LogisticsBlockGenericPipe.createPipe(pipeItem);
+		if (level != null && !level.isClientSide && replaced instanceof CoreRoutedPipe old) {
+			// Loaded into a pipe that is in use, by /data merge for instance.
+			old.onReplaced(pipe);
+			initialized = false;
+		}
 		// load() can run more than once on the client (initial chunk tag + later data packets).
 		// Each run replaces the pipe object, so the bind must be redone or the fresh pipe keeps a
 		// null container and the renderer NPEs in CoreRoutedPipe.isOpaque on a cold world load.

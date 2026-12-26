@@ -1132,7 +1132,7 @@ public class ServerRouter implements IRouter, Comparable<ServerRouter> {
 	@Override
 	public ExitRoute getExitFor(int id, boolean active, ItemIdentifier type) {
 		ensureLatestRoutingTable();
-		if (getRouteTable().size() <= id || getRouteTable().get(id) == null) {
+		if (id < 0 || getRouteTable().size() <= id || getRouteTable().get(id) == null) {
 			return null;
 		}
 		outer:
@@ -1304,7 +1304,10 @@ public class ServerRouter implements IRouter, Comparable<ServerRouter> {
 	}
 
 	@Override
-	public List<ExitRoute> getDistanceTo(IRouter r) {
+	public List<ExitRoute> getDistanceTo(@Nullable IRouter r) {
+		if (r == null) {
+			return new ArrayList<>(0);
+		}
 		ensureLatestRoutingTable();
 		int id = r.getSimpleID();
 		if (routeTable.size() <= id) {

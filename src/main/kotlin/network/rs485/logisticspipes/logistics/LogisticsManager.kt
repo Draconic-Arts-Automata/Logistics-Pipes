@@ -103,9 +103,9 @@ object LogisticsManager {
 
         return result?.let { sinkReply ->
             resultRouterId?.let { destinationRouterId ->
-                val pipe = SimpleServiceLocator.routerManager.getServerRouter(destinationRouterId)!!.pipe!!
-                pipe.useEnergy(sinkReply.energyUse)
-                pipe.spawnParticle(Particles.BLUE_SPARKLE, 10)
+                val pipe = SimpleServiceLocator.routerManager.getServerRouter(destinationRouterId)?.pipe
+                pipe?.useEnergy(sinkReply.energyUse)
+                pipe?.spawnParticle(Particles.BLUE_SPARKLE, 10)
                 Pair(destinationRouterId, sinkReply)
             }
         }
