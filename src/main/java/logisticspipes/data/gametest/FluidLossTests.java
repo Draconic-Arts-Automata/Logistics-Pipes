@@ -242,6 +242,36 @@ public final class FluidLossTests {
             .thenSucceed();
     }
 
+    /**
+     * A chemical that is not in the game (Mekanism or the mod it came from has been taken out) stays in the
+     * pipe with its amount, does not hold up water, and drops when the pipe is broken.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM)
+    public static void unknownChemicalKept(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(3, 1, 3);
+        var chemical = FluidIdentifier.getChemical(
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("removed_mod", "strange_gas"));
+        var pipe = FluidTests.placeSink(helper, pos, Fluids.WATER);
+        FluidTests.transport(pipe).getInnerTank(chemical).fill(chemical.makeFluidIdentifierStack(700), true);
+        pipe.queueRoutedItem(SimpleServiceLocator.routedItemHelper.createNewTravelItem(
+            SimpleServiceLocator.logisticsFluidManager.getFluidContainer(chemical.makeFluidIdentifierStack(20),
+                logisticspipes.proxy.LPRegistries.access())), Direction.UP);
+        LPTestHelper.reload(helper, pos);
+        LPTestHelper.reload(helper, pos);
+        var transport = FluidTests.transport(LPTestHelper.pipeAt(helper, pos, CoreRoutedPipe.class));
+        helper.assertValueEqual(transport.getInnerTank(chemical).getAmount(chemical), 700, "mB after a reload");
+        helper.assertValueEqual(transport.internalTank.fill(new FluidStack(Fluids.WATER, 100),
+            IFluidHandler.FluidAction.EXECUTE), 100, "mB of water taken beside it");
+        helper.assertFalse(chemical.getHoverName().getString().isEmpty(), "It has no name");
+        helper.setBlock(pos, Blocks.AIR);
+        List<ItemStack> dropped = droppedContainers(helper);
+        helper.assertValueEqual(dropped.size(), 2, "containers dropped");
+        helper.assertTrue(dropped.stream().map(FluidLossTests::content)
+            .anyMatch(content -> content.getFluid().equals(chemical) && content.getAmount() == 720),
+            "The chemical is not all there: " + dropped.stream().map(FluidLossTests::content).toList());
+        helper.succeed();
+    }
+
     /* Helpers */
 
     private record Line(LPTestBlocks.TankBlockEntity source, LPTestBlocks.TankBlockEntity target) {

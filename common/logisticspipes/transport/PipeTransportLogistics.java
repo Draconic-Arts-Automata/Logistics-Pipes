@@ -357,7 +357,8 @@ public class PipeTransportLogistics {
 	}
 
 	/**
-	 * Drops everything inside the pipe, which is about to be gone.
+	 * Drops everything inside the pipe, which is about to be gone. Radioactive chemicals are let out as
+	 * radiation instead, as when a tank or tube of Mekanism is broken.
 	 */
 	public void dropAll() {
 		if (container == null || getWorld() == null || MainProxy.isClient(getWorld())) {
@@ -382,6 +383,11 @@ public class PipeTransportLogistics {
 		itemBuffer.clear();
 		takeFluidsInside().forEach(fluidsToDrop::add);
 		for (FluidIdentifierStack fluid : fluidsToDrop.contents()) {
+			if (fluid.getFluid().isRadioactive()) {
+				// Never into an item, which would be a way to carry it around without any shielding.
+				SimpleServiceLocator.chemicals.releaseRadiation(getWorld(), container.getBlockPos(), fluid);
+				continue;
+			}
 			dropStack(SimpleServiceLocator.logisticsFluidManager.getFluidContainer(fluid, LPRegistries.access()).makeNormalStack());
 		}
 		fluidsToDrop.clear();

@@ -75,7 +75,7 @@ public class LogisticsFluidContainer extends LogisticsItem implements IItemAdvan
     @Override
     public Component getName(ItemStack stack) {
         FluidIdentifier fluid = FluidIdentifier.get(stack);
-        return fluid == null ? super.getName(stack) : fluid.makeFluidStack(1).getHoverName();
+        return fluid == null ? super.getName(stack) : fluid.getHoverName();
     }
 
     @Override
@@ -87,7 +87,7 @@ public class LogisticsFluidContainer extends LogisticsItem implements IItemAdvan
                 ItemIdentifierStack.getFromStack(stack), LPRegistries.access());
             if (fluidStack != null) {
                 tooltipComponents.add(
-                    Component.literal("Type:  " + fluidStack.makeFluidStack().getHoverName().getString()));
+                    Component.literal("Type:  " + fluidStack.getFluid().getHoverName().getString()));
                 tooltipComponents.add(Component.literal("Value: " + fluidStack.getAmount() + "mB"));
             }
         }

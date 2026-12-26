@@ -24,7 +24,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
-import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 
 public class PipeFluidSupplierMk2 extends FluidRoutedPipe implements IRequestFluid, IRequireReliableFluidTransport {
 
@@ -127,6 +126,7 @@ public class PipeFluidSupplierMk2 extends FluidRoutedPipe implements IRequestFlu
 			ItemIdentifierStack stack = dummyInventory.getIDStackInSlot(0);
 			if (stack == null) return;
 			FluidIdentifier fIdent = FluidIdentifier.get(stack.getItem());
+			if (fIdent == null || !fluidHandlerDirectionPair.getValue2().canHold(fIdent)) return;
 			wantFluids.put(fIdent, amount);
 
 			//How much do I have?
@@ -134,24 +134,14 @@ public class PipeFluidSupplierMk2 extends FluidRoutedPipe implements IRequestFlu
 
 			//Check what is inside the connected tank
 			fluidHandlerDirectionPair.getValue2().tanks()
-					.map(tank -> FluidIdentifierStack.getFromStack(tank))
-					.filter(Objects::nonNull)
 					.forEach(fluid -> haveFluids.merge(fluid.getFluid(), fluid.getAmount(), Integer::sum));
 
 			//What does our sided internal tank have
-			int directionOrdinal = fluidHandlerDirectionPair.getValue1().getDirection().ordinal();
-			if (directionOrdinal < ((PipeFluidTransportLogistics) transport).sideTanks.length) {
-				FluidTank sideTank = ((PipeFluidTransportLogistics) transport).sideTanks[directionOrdinal];
-				if (sideTank != null && sideTank.getFluid() != null && wantFluids.containsKey(FluidIdentifier.get(sideTank.getFluid()))) {
-					haveFluids.merge(FluidIdentifier.get(sideTank.getFluid()), sideTank.getFluid().getAmount(), Integer::sum);
-				}
-			}
+			PipeFluidTransportLogistics tanks = (PipeFluidTransportLogistics) transport;
+			haveFluids.merge(fIdent, tanks.getSideTank(fluidHandlerDirectionPair.getValue1().getDirection(), fIdent).getAmount(fIdent), Integer::sum);
 
 			//What does our center internal tank have
-			FluidTank centerTank = ((PipeFluidTransportLogistics) transport).internalTank;
-			if (centerTank != null && centerTank.getFluid() != null && wantFluids.containsKey(FluidIdentifier.get(centerTank.getFluid()))) {
-				haveFluids.merge(FluidIdentifier.get(centerTank.getFluid()), centerTank.getFluid().getAmount(), Integer::sum);
-			}
+			haveFluids.merge(fIdent, tanks.getInnerTank(fIdent).getAmount(fIdent), Integer::sum);
 
 			//What has arrived and waits for room
 			haveFluids.merge(fIdent, transport.getWaitingAmount(fIdent), Integer::sum);

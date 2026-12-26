@@ -1,5 +1,6 @@
 package logisticspipes.transport;
 
+import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.FluidIdentifierStack;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,13 +25,51 @@ public class PipeFluidTransportLogistics extends PipeTransportLogistics {
 	public FluidTank[] sideTanks = new FluidTank[Direction.values().length];
 	public FluidTank internalTank = new FluidTank(getInnerCapacity());
 
+	private final PipeTank.OfChemical[] chemicalSideTanks = new PipeTank.OfChemical[Direction.values().length];
+	private final PipeTank.OfChemical chemicalInnerTank = new PipeTank.OfChemical(getInnerCapacity());
+	private final List<List<PipeTank>> pipeSideTanks = new ArrayList<>(Direction.values().length);
+	private final List<PipeTank> pipeInnerTanks = List.of(new PipeTank.OfFluid(internalTank), chemicalInnerTank);
+
 	public FluidStack[] renderCache = new FluidStack[7];
 
 	public PipeFluidTransportLogistics() {
 		super(true);
 		for (Direction dir : Direction.values()) {
 			sideTanks[dir.ordinal()] = new FluidTank(getSideCapacity());
+			chemicalSideTanks[dir.ordinal()] = new PipeTank.OfChemical(getSideCapacity());
+			pipeSideTanks.add(List.of(new PipeTank.OfFluid(sideTanks[dir.ordinal()]), chemicalSideTanks[dir.ordinal()]));
 		}
+	}
+
+	/**
+	 * The tanks at one side of the pipe: the one for a fluid, and the one for a chemical.
+	 */
+	public List<PipeTank> getSideTanks(Direction side) {
+		return pipeSideTanks.get(side.ordinal());
+	}
+
+	/**
+	 * The tanks in the middle of the pipe: the one for a fluid, and the one for a chemical.
+	 */
+	public List<PipeTank> getInnerTanks() {
+		return pipeInnerTanks;
+	}
+
+	public PipeTank getSideTank(Direction side, FluidIdentifier fluid) {
+		return getSideTanks(side).get(fluid.isChemical() ? 1 : 0);
+	}
+
+	public PipeTank getInnerTank(FluidIdentifier fluid) {
+		return pipeInnerTanks.get(fluid.isChemical() ? 1 : 0);
+	}
+
+	/**
+	 * Puts something in from the outside, at one side.
+	 *
+	 * @return how much went in
+	 */
+	public int fill(Direction from, FluidIdentifierStack stack, boolean doFill) {
+		return getFluidPipe().canReceiveFluid() ? getSideTank(from, stack.getFluid()).fill(stack, doFill) : 0;
 	}
 
 	public IFluidHandler getIFluidHandler(Direction face) {
@@ -141,7 +180,9 @@ public class PipeFluidTransportLogistics extends PipeTransportLogistics {
 			if (nbttagcompound.contains("tank[" + direction.ordinal() + "]")) {
 				sideTanks[direction.ordinal()].readFromNBT(provider, nbttagcompound.getCompound("tank[" + direction.ordinal() + "]"));
 			}
+			chemicalSideTanks[direction.ordinal()].readFromNBT(nbttagcompound.getCompound("chemicalTank[" + direction.ordinal() + "]"));
 		}
+		chemicalInnerTank.readFromNBT(nbttagcompound.getCompound("chemicalTank[middle]"));
 		if (nbttagcompound.contains("tank[middle]")) {
 			internalTank.readFromNBT(provider, nbttagcompound.getCompound("tank[middle]"));
 		}
@@ -155,7 +196,9 @@ public class PipeFluidTransportLogistics extends PipeTransportLogistics {
 			CompoundTag subTag = new CompoundTag();
 			sideTanks[direction.ordinal()].writeToNBT(provider, subTag);
 			nbttagcompound.put("tank[" + direction.ordinal() + "]", subTag);
+			chemicalSideTanks[direction.ordinal()].writeToNBT(nbttagcompound, "chemicalTank[" + direction.ordinal() + "]");
 		}
+		chemicalInnerTank.writeToNBT(nbttagcompound, "chemicalTank[middle]");
 		CompoundTag subTag = new CompoundTag();
 		internalTank.writeToNBT(provider, subTag);
 		nbttagcompound.put("tank[middle]", subTag);
@@ -163,11 +206,11 @@ public class PipeFluidTransportLogistics extends PipeTransportLogistics {
 
 	@Override
 	protected boolean hasContent() {
-		if (!internalTank.isEmpty()) {
+		if (!internalTank.isEmpty() || !chemicalInnerTank.isEmpty()) {
 			return true;
 		}
-		for (FluidTank tank : sideTanks) {
-			if (!tank.isEmpty()) {
+		for (int side = 0; side < sideTanks.length; side++) {
+			if (!sideTanks[side].isEmpty() || !chemicalSideTanks[side].isEmpty()) {
 				return true;
 			}
 		}
@@ -177,12 +220,12 @@ public class PipeFluidTransportLogistics extends PipeTransportLogistics {
 	@Override
 	protected List<FluidIdentifierStack> takeFluidsInside() {
 		List<FluidIdentifierStack> fluids = super.takeFluidsInside();
-		List<FluidTank> tanks = new ArrayList<>(List.of(sideTanks));
-		tanks.add(internalTank);
-		for (FluidTank tank : tanks) {
-			if (!tank.isEmpty()) {
-				fluids.add(FluidIdentifierStack.getFromStack(tank.getFluid()));
-				tank.setFluid(FluidStack.EMPTY);
+		List<PipeTank> tanks = new ArrayList<>(pipeInnerTanks);
+		pipeSideTanks.forEach(tanks::addAll);
+		for (PipeTank tank : tanks) {
+			FluidIdentifierStack content = tank.empty();
+			if (content != null) {
+				fluids.add(content);
 			}
 		}
 		return fluids;
@@ -203,12 +246,11 @@ public class PipeFluidTransportLogistics extends PipeTransportLogistics {
 		for (Direction direction : Direction.values()) {
 			if (!MainProxy.checkPipesConnections(container, container.getTile(PipeFluidTransportLogistics.orientations[direction.ordinal()]), PipeFluidTransportLogistics.orientations[direction.ordinal()])) {
 				if (MainProxy.isServer(getWorld())) {
-					FluidStack stack = sideTanks[direction.ordinal()].getFluid();
-					if (stack != null && !stack.isEmpty()) {
-						sideTanks[direction.ordinal()].setFluid(FluidStack.EMPTY);
-						stack.shrink(internalTank.fill(stack.copy(), IFluidHandler.FluidAction.EXECUTE));
-						if (!stack.isEmpty()) {
-							(getFluidPipe().canInsertToTanks() ? arrivedFluids : strandedFluids).add(FluidIdentifierStack.getFromStack(stack));
+					for (PipeTank tank : getSideTanks(direction)) {
+						FluidIdentifierStack stack = tank.empty();
+						if (stack != null) {
+							stack.lowerAmount(getInnerTank(stack.getFluid()).fill(stack, true));
+							(getFluidPipe().canInsertToTanks() ? arrivedFluids : strandedFluids).add(stack);
 						}
 					}
 				}

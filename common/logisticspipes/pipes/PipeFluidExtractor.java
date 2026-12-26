@@ -1,19 +1,24 @@
 package logisticspipes.pipes;
 
+import java.util.Arrays;
+
 import logisticspipes.interfaces.ITankUtil;
 import logisticspipes.textures.Textures;
 import logisticspipes.textures.Textures.TextureType;
 import logisticspipes.transport.PipeFluidTransportLogistics;
+import logisticspipes.transport.PipeTank;
 import logisticspipes.utils.FluidIdentifierStack;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.Item;
-import net.neoforged.neoforge.fluids.FluidStack;
 
 public class PipeFluidExtractor extends PipeFluidInsertion {
 
-	private int[] liquidToExtract = new int[6];
+	private static final int SIDES = Direction.values().length;
+
+	// One for the fluids of each side, and then one for the chemicals of each side.
+	private int[] liquidToExtract = new int[SIDES * 2];
 
 	private static final int flowRate = 500;
 	private static final int energyPerFlow = 5;
@@ -29,26 +34,36 @@ public class PipeFluidExtractor extends PipeFluidInsertion {
 			return;
 		}
 		PipeFluidUtil.INSTANCE.getAdjacentTanks(this, false)
-				.forEach(tankData -> extractFrom(tankData.getValue2(), tankData.getValue1().getDirection()));
+				.forEach(tankData -> tankData.getValue2().parts()
+						.forEach(part -> extractFrom(part, tankData.getValue1().getDirection())));
 	}
 
 	private void extractFrom(ITankUtil container, Direction side) {
-		int sideID = side.ordinal();
-		FluidStack contained = ((PipeFluidTransportLogistics) transport).getFluidInSideTank(side);
-		int amountMissing = ((PipeFluidTransportLogistics) transport).getSideCapacity() - (contained != null && !contained.isEmpty() ? contained.getAmount() : 0);
-		if (liquidToExtract[sideID] < Math.min(PipeFluidExtractor.flowRate, amountMissing)) {
+		PipeFluidTransportLogistics tanks = (PipeFluidTransportLogistics) transport;
+		int kind = container.containsFluidTanks() ? 0 : 1;
+		PipeTank inside = tanks.getSideTanks(side).get(kind);
+		int allowance = kind * SIDES + side.ordinal();
+		FluidIdentifierStack contained = inside.getContent();
+		int wanted = Math.min(PipeFluidExtractor.flowRate, inside.getCapacity() - (contained == null ? 0 : contained.getAmount()));
+		if (liquidToExtract[allowance] < wanted) {
 			if (this.useEnergy(PipeFluidExtractor.energyPerFlow)) {
-				liquidToExtract[sideID] += Math.min(PipeFluidExtractor.flowRate, amountMissing);
+				liquidToExtract[allowance] += wanted;
 			}
 		}
-		FluidIdentifierStack extracted = container.drain(Math.min(liquidToExtract[sideID], PipeFluidExtractor.flowRate), false);
-
-		int inserted = 0;
-		if (extracted != null) {
-			inserted = ((PipeFluidTransportLogistics) transport).fill(side, extracted.makeFluidStack(), true);
-			container.drain(inserted, true);
+		FluidIdentifierStack offered = container.drain(Math.min(liquidToExtract[allowance], PipeFluidExtractor.flowRate), false);
+		if (offered == null) {
+			return;
 		}
-		liquidToExtract[sideID] -= inserted;
+		int room = tanks.fill(side, offered, false);
+		if (room <= 0) {
+			return;
+		}
+		// By name, and only what really came out goes in.
+		FluidIdentifierStack taken = container.drain(offered.getFluid().makeFluidIdentifierStack(room), true);
+		if (taken != null) {
+			tanks.fill(side, taken, true);
+			liquidToExtract[allowance] -= taken.getAmount();
+		}
 	}
 
 	@Override
@@ -60,10 +75,7 @@ public class PipeFluidExtractor extends PipeFluidInsertion {
 	@Override
 	public void readFromNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider) {
 		super.readFromNBT(nbttagcompound, provider);
-		liquidToExtract = nbttagcompound.getIntArray("liquidToExtract");
-		if (liquidToExtract.length < 6) {
-			liquidToExtract = new int[6];
-		}
+		liquidToExtract = Arrays.copyOf(nbttagcompound.getIntArray("liquidToExtract"), SIDES * 2);
 	}
 
 	@Override

@@ -1,6 +1,7 @@
 package logisticspipes.pipes;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import logisticspipes.logisticspipes.IRoutedItem;
@@ -10,6 +11,7 @@ import logisticspipes.proxy.SimpleServiceLocator;
 import logisticspipes.textures.Textures;
 import logisticspipes.textures.Textures.TextureType;
 import logisticspipes.transport.PipeFluidTransportLogistics;
+import logisticspipes.transport.PipeTank;
 import logisticspipes.utils.FluidIdentifierStack;
 import logisticspipes.utils.FluidSinkReply;
 import logisticspipes.utils.item.ItemIdentifierStack;
@@ -18,14 +20,15 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.Item;
-import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
 public class PipeFluidInsertion extends FluidRoutedPipe {
 
+	private static final int TANKS = Direction.values().length * 2;
+
 	private final List<Pair<Integer, Integer>> localJamList = new ArrayList<>();
-	private int[] nextSendMax = new int[Direction.values().length];
-	private int[] nextSendMin = new int[Direction.values().length];
+	// One for the fluid tank of each side, and then one for the chemical tank of each side.
+	private int[] nextSendMax = new int[TANKS];
+	private int[] nextSendMin = new int[TANKS];
 
 	public PipeFluidInsertion(Item item) {
 		super(item);
@@ -51,43 +54,46 @@ public class PipeFluidInsertion extends FluidRoutedPipe {
 		}
 		PipeFluidTransportLogistics transport = (PipeFluidTransportLogistics) this.transport;
 		for (Direction dir : Direction.values()) {
-			FluidStack stack = transport.sideTanks[dir.ordinal()].getFluid();
-			if (stack.isEmpty()) {
-				continue;
+			List<PipeTank> tanks = transport.getSideTanks(dir);
+			for (int kind = 0; kind < tanks.size(); kind++) {
+				sendFrom(tanks.get(kind), dir, kind * Direction.values().length + dir.ordinal(), tempJamList);
 			}
-			stack = stack.copy();
-
-			if (nextSendMax[dir.ordinal()] > 0 && stack.getAmount() < transport.sideTanks[dir.ordinal()].getCapacity()) {
-				nextSendMax[dir.ordinal()]--;
-				continue;
-			}
-			if (nextSendMin[dir.ordinal()] > 0) {
-				nextSendMin[dir.ordinal()]--;
-				continue;
-			}
-
-			Pair<Integer, FluidSinkReply> result = SimpleServiceLocator.logisticsFluidManager.getBestReply(FluidIdentifierStack.getFromStack(stack), getRouter(), tempJamList);
-			if (result == null || result.getValue2().sinkAmount <= 0) {
-				nextSendMax[dir.ordinal()] = 100;
-				nextSendMin[dir.ordinal()] = 10;
-				continue;
-			}
-
-			if (!useEnergy((int) (0.01 * result.getValue2().getSinkAmountInt()))) {
-				nextSendMax[dir.ordinal()] = 100;
-				nextSendMin[dir.ordinal()] = 10;
-				continue;
-			}
-
-			FluidStack toSend = transport.sideTanks[dir.ordinal()].drain(result.getValue2().getSinkAmountInt(), IFluidHandler.FluidAction.EXECUTE);
-			ItemIdentifierStack liquidContainer = SimpleServiceLocator.logisticsFluidManager.getFluidContainer(FluidIdentifierStack.getFromStack(toSend), getWorld().registryAccess());
-			IRoutedItem routed = SimpleServiceLocator.routedItemHelper.createNewTravelItem(liquidContainer);
-			routed.setDestination(result.getValue1());
-			routed.setTransportMode(TransportMode.Passive);
-			this.queueRoutedItem(routed, dir);
-			nextSendMax[dir.ordinal()] = 100;
-			nextSendMin[dir.ordinal()] = 5;
 		}
+	}
+
+	private void sendFrom(PipeTank tank, Direction dir, int timer, List<Integer> jamList) {
+		FluidIdentifierStack stack = tank.getContent();
+		if (stack == null) {
+			return;
+		}
+		if (nextSendMax[timer] > 0 && stack.getAmount() < tank.getCapacity()) {
+			nextSendMax[timer]--;
+			return;
+		}
+		if (nextSendMin[timer] > 0) {
+			nextSendMin[timer]--;
+			return;
+		}
+
+		Pair<Integer, FluidSinkReply> result = SimpleServiceLocator.logisticsFluidManager.getBestReply(stack, getRouter(), jamList);
+		if (result == null || result.getValue2().sinkAmount <= 0
+				|| !useEnergy((int) (0.01 * result.getValue2().getSinkAmountInt()))) {
+			nextSendMax[timer] = 100;
+			nextSendMin[timer] = 10;
+			return;
+		}
+
+		FluidIdentifierStack toSend = tank.drain(result.getValue2().getSinkAmountInt(), true);
+		if (toSend == null) {
+			return;
+		}
+		ItemIdentifierStack liquidContainer = SimpleServiceLocator.logisticsFluidManager.getFluidContainer(toSend, getWorld().registryAccess());
+		IRoutedItem routed = SimpleServiceLocator.routedItemHelper.createNewTravelItem(liquidContainer);
+		routed.setDestination(result.getValue1());
+		routed.setTransportMode(TransportMode.Passive);
+		this.queueRoutedItem(routed, dir);
+		nextSendMax[timer] = 100;
+		nextSendMin[timer] = 5;
 	}
 
 	@Override
@@ -100,14 +106,8 @@ public class PipeFluidInsertion extends FluidRoutedPipe {
 	@Override
 	public void readFromNBT(CompoundTag tag, HolderLookup.Provider provider) {
 		super.readFromNBT(tag, provider);
-		nextSendMax = tag.getIntArray("nextSendMax");
-		if (nextSendMax.length < 6) {
-			nextSendMax = new int[6];
-		}
-		nextSendMin = tag.getIntArray("nextSendMin");
-		if (nextSendMin.length < 6) {
-			nextSendMin = new int[6];
-		}
+		nextSendMax = Arrays.copyOf(tag.getIntArray("nextSendMax"), TANKS);
+		nextSendMin = Arrays.copyOf(tag.getIntArray("nextSendMin"), TANKS);
 	}
 
 	@Override

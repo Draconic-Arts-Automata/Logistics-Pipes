@@ -107,6 +107,33 @@ public final class KeptContentTests {
      */
     @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
     public static void supplierLineRestart(GameTestHelper helper) {
+        supplierLine(helper, 0, pause -> reloadArea(helper));
+    }
+
+    /**
+     * The same with a server that starts again each time: the end with the supplier begins to tick later
+     * than the rest, so parcels wait in the buffers for it. None may be ordered a second time.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void supplierStartsLater(GameTestHelper helper) {
+        supplierLine(helper, 20, pause -> {
+            Runnable start = restart(helper, pos -> pos.getX() >= 4);
+            helper.runAfterDelay(20 + pause, start);
+        });
+    }
+
+    /**
+     * The same with the provider's end starting later than the supplier.
+     */
+    @GameTest(template = LPTestHelper.PLATFORM, timeoutTicks = SUPPLIER_TIMEOUT)
+    public static void providerStartsLater(GameTestHelper helper) {
+        supplierLine(helper, 20, pause -> {
+            Runnable start = restart(helper, pos -> pos.getX() < 4);
+            helper.runAfterDelay(20 + pause, start);
+        });
+    }
+
+    private static void supplierLine(GameTestHelper helper, int late, java.util.function.IntConsumer restart) {
         LPTestHelper.placePowerJunction(helper, new BlockPos(0, 1, 1));
         BlockPos sourcePos = new BlockPos(1, 1, 2);
         BlockPos targetPos = new BlockPos(4, 1, 4);
@@ -129,7 +156,9 @@ public final class KeptContentTests {
             sequence = sequence
                 .thenWaitUntil(() -> assertTravelling(helper, new BlockPos(6, 1, 3)))
                 .thenIdle(pause)
-                .thenExecute(() -> reloadArea(helper));
+                .thenExecute(() -> restart.accept(pause))
+                // Until every part has started again.
+                .thenIdle(late == 0 ? 0 : late + pause + 2);
         }
         sequence
             .thenWaitUntil(() -> assertBarrel(helper, targetPos, Items.COBBLESTONE, 640))
@@ -1055,7 +1084,7 @@ public final class KeptContentTests {
         }
     }
 
-    private static void assertTravelling(GameTestHelper helper, BlockPos pos) {
+    static void assertTravelling(GameTestHelper helper, BlockPos pos) {
         if (!LPTestHelper.pipeAt(helper, pos, CoreRoutedPipe.class).transport.items.iterator().hasNext()) {
             throw LPTestHelper.failure("Nothing in the pipe at %s", pos);
         }
@@ -1130,7 +1159,7 @@ public final class KeptContentTests {
         }
     }
 
-    private static void assertNothingDropped(GameTestHelper helper) {
+    static void assertNothingDropped(GameTestHelper helper) {
         AABB area = new AABB(Vec3.atLowerCornerOf(helper.absolutePos(BlockPos.ZERO)),
             Vec3.atLowerCornerOf(helper.absolutePos(new BlockPos(9, 5, 9)))).inflate(1);
         helper.assertTrue(helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).isEmpty(),
@@ -1144,7 +1173,7 @@ public final class KeptContentTests {
      *
      * @return what lets the late ones tick
      */
-    private static Runnable restart(GameTestHelper helper, Predicate<BlockPos> late) {
+    static Runnable restart(GameTestHelper helper, Predicate<BlockPos> late) {
         Map<BlockPos, CompoundTag> saved = save(helper);
         Map<UUID, UUID> ids = new HashMap<>();
         for (BlockPos pos : saved.keySet()) {
@@ -1198,7 +1227,7 @@ public final class KeptContentTests {
     /**
      * Saves everything of this test, takes it away, and loads it again.
      */
-    private static void reloadArea(GameTestHelper helper) {
+    static void reloadArea(GameTestHelper helper) {
         Map<BlockPos, CompoundTag> saved = save(helper);
         saved.keySet().forEach(pos -> unload(helper, pos));
         saved.forEach((pos, data) -> load(helper, pos, data));

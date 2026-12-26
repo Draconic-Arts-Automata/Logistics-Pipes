@@ -1,5 +1,6 @@
 package logisticspipes.utils;
 
+import java.util.Objects;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
@@ -23,12 +24,18 @@ public class TankUtil implements ITankUtil {
 
 	@Override
 	public int fill(FluidIdentifierStack stack, boolean doFill) {
+		if (stack.getFluid().isChemical()) {
+			return 0;
+		}
 		return fluidhandler.fill(stack.makeFluidStack(),
 				doFill ? IFluidHandler.FluidAction.EXECUTE : IFluidHandler.FluidAction.SIMULATE);
 	}
 
 	@Override
 	public @Nullable FluidIdentifierStack drain(FluidIdentifierStack stack, boolean doDrain) {
+		if (stack.getFluid().isChemical()) {
+			return null;
+		}
 		return FluidIdentifierStack.getFromStack(fluidhandler.drain(stack.makeFluidStack(),
 				doDrain ? IFluidHandler.FluidAction.EXECUTE : IFluidHandler.FluidAction.SIMULATE));
 	}
@@ -40,20 +47,27 @@ public class TankUtil implements ITankUtil {
 	}
 
 	@Override
-	public Stream<FluidStack> tanks() {
+	public Stream<FluidIdentifierStack> tanks() {
 		return IntStream.range(0, fluidhandler.getTanks())
 				.mapToObj(fluidhandler::getFluidInTank)
-				.filter(stack -> !stack.isEmpty());
+				.map(FluidIdentifierStack::getFromStack)
+				.filter(Objects::nonNull);
 	}
 
 	@Override
 	public boolean canDrain(FluidIdentifier fluid) {
+		if (fluid.isChemical()) {
+			return false;
+		}
 		FluidStack probe = fluid.makeFluidStack(1);
 		return !fluidhandler.drain(probe, IFluidHandler.FluidAction.SIMULATE).isEmpty();
 	}
 
 	@Override
 	public int getFreeSpaceInsideTank(FluidIdentifier type) {
+		if (type.isChemical()) {
+			return 0;
+		}
 		int free = 0;
 		for (int i = 0; i < fluidhandler.getTanks(); i++) {
 			FluidStack content = fluidhandler.getFluidInTank(i);

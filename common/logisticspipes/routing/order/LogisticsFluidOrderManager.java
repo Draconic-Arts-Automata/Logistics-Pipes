@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.annotation.Nullable;
 
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import logisticspipes.interfaces.IChangeListener;
@@ -18,6 +19,7 @@ import logisticspipes.utils.FluidIdentifier;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.resources.RegistryOps;
 import net.neoforged.neoforge.fluids.FluidStack;
 
@@ -135,9 +137,14 @@ public class LogisticsFluidOrderManager extends LogisticsOrderManager<LogisticsF
 	private record SavedFluidOrder(FluidIdentifier fluid, int amount, ResourceType type,
 			SavedOrders.Target target) {
 
+		// A saved fluid has an "id", so the two cannot be mistaken for each other.
+		private static final Codec<FluidIdentifier> FLUID_CODEC = Codec.either(
+				ResourceLocation.CODEC.fieldOf("chemical").codec(), FluidStack.CODEC).xmap(
+				saved -> saved.map(FluidIdentifier::getChemical, FluidIdentifier::get),
+				fluid -> fluid.chemical != null ? Either.left(fluid.chemical) : Either.right(fluid.makeFluidStack(1)));
+
 		static final Codec<SavedFluidOrder> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-				FluidStack.CODEC.xmap(FluidIdentifier::get, fluid -> fluid.makeFluidStack(1))
-						.fieldOf("fluid").forGetter(SavedFluidOrder::fluid),
+				FLUID_CODEC.fieldOf("fluid").forGetter(SavedFluidOrder::fluid),
 				Codec.INT.fieldOf("amount").forGetter(SavedFluidOrder::amount),
 				Codec.STRING.xmap(ResourceType::valueOf, ResourceType::name)
 						.fieldOf("type").forGetter(SavedFluidOrder::type),

@@ -43,6 +43,7 @@ import logisticspipes.data.gametest.LPTestBlocks;
 import logisticspipes.data.recipes.LPRecipeProvider;
 import logisticspipes.integrations.entangled.EntangledConnection;
 import logisticspipes.integrations.mekanism.EntangloporterConnection;
+import logisticspipes.integrations.mekanism.MekanismChemicals;
 import logisticspipes.logistics.LogisticsFluidManager;
 import logisticspipes.logistics.LogisticsManager;
 import logisticspipes.network.NewGuiHandler;
@@ -148,6 +149,10 @@ public class LogisticsPipes {
             LPBlockEntityTypes.POWER_JUNCTION.get(), LogisticsPowerJunctionBlockEntity::getEnergyStorageCap);
         event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK,
             LPBlockEntityTypes.POWER_PROVIDER_RF.get(), LogisticsRFPowerProviderTileEntity::getEnergyStorageCap);
+
+        if (ModList.get().isLoaded(LPConstants.MEKANISM_MOD_ID)) {
+            MekanismChemicals.registerCapabilities(event);
+        }
     }
 
     private void handleCommonSetup(FMLCommonSetupEvent event) {
@@ -181,6 +186,7 @@ public class LogisticsPipes {
         }
         if (ModList.get().isLoaded(LPConstants.MEKANISM_MOD_ID)) {
             SimpleServiceLocator.specialtileconnection.registerHandler(new EntangloporterConnection());
+            SimpleServiceLocator.setChemicalSupport(new MekanismChemicals());
         }
         SimpleServiceLocator.setSpecialTankHandler(new SpecialTankHandler());
         SimpleServiceLocator.setMachineProgressProvider(new MachineProgressProvider());

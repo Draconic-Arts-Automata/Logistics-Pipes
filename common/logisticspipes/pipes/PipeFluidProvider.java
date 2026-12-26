@@ -86,7 +86,7 @@ public class PipeFluidProvider extends FluidRoutedPipe implements IProvideFluids
 			}
 			if (fallback) {
 				if (pair.getValue2().containsTanks()) {
-					pair.getValue2().tanks().map(tank -> FluidIdentifierStack.getFromStack(tank)).forEach(fluidStack -> {
+					pair.getValue2().tanks().forEach(fluidStack -> {
 						if (amountToSend.get() <= 0) {
 							return;
 						}
@@ -184,7 +184,7 @@ public class PipeFluidProvider extends FluidRoutedPipe implements IProvideFluids
 			}
 			if (fallback) {
 				if (pair.getValue2().containsTanks()) {
-					pair.getValue2().tanks().map(tank -> FluidIdentifierStack.getFromStack(tank)).forEach(liquid -> {
+					pair.getValue2().tanks().forEach(liquid -> {
 						if (liquid != null && liquid.getFluid() != null) {
 							FluidIdentifier ident = liquid.getFluid();
 							if (pair.getValue2().canDrain(ident)) {
@@ -244,7 +244,7 @@ public class PipeFluidProvider extends FluidRoutedPipe implements IProvideFluids
 			}
 			if (fallback) {
 				if (pair.getValue2().containsTanks()) {
-					pair.getValue2().tanks().map(tank -> FluidIdentifierStack.getFromStack(tank)).forEach(liquid -> {
+					pair.getValue2().tanks().forEach(liquid -> {
 						if (liquid != null && liquid.getFluid() != null) {
 							if (fluid.equals(liquid.getFluid())) {
 								if (pair.getValue2().canDrain(liquid.getFluid())) {
@@ -303,7 +303,7 @@ public class PipeFluidProvider extends FluidRoutedPipe implements IProvideFluids
 			}
 			if (fallback) {
 				if (pair.getValue2().containsTanks()) {
-					pair.getValue2().tanks().map(tank -> FluidIdentifierStack.getFromStack(tank)).forEach(liquid -> {
+					pair.getValue2().tanks().forEach(liquid -> {
 						if (liquid != null && liquid.getFluid() != null) {
 							if (pair.getValue2().canDrain(liquid.getFluid())) {
 								if (pair.getValue2().drain(1, false) != null) {

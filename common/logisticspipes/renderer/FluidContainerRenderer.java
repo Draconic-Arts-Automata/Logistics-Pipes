@@ -7,6 +7,7 @@ import java.util.Map;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import logisticspipes.LPConstants;
+import logisticspipes.proxy.SimpleServiceLocator;
 import logisticspipes.world.item.LPItems;
 import logisticspipes.utils.FluidIdentifier;
 import net.minecraft.client.Minecraft;
@@ -54,6 +55,7 @@ public class FluidContainerRenderer {
 	private static int getFluidColor(ItemStack stack) {
 		FluidIdentifier ident = FluidIdentifier.get(stack);
 		if (ident == null) return 0xFFFFFFFF;
+		if (ident.chemical != null) return SimpleServiceLocator.chemicals.getColor(ident.chemical);
 		Fluid fluid = ident.getFluid();
 		Integer cached = COLOR_CACHE.get(fluid);
 		if (cached != null) return cached;
