@@ -45,6 +45,7 @@ public class PipeItemsFluidSupplier extends CoreRoutedPipe implements IRequestIt
 	private ItemIdentifierInventory dummyInventory = new ItemIdentifierInventory(9, "Fluids to keep stocked", 127);
 
 	private final HashMap<ItemIdentifier, Integer> requestedItems = new HashMap<>();
+	private boolean justLoaded = false;
 
 	public PipeItemsFluidSupplier(Item item) {
 		super(new PipeTransportLogistics(true) {
@@ -139,6 +140,11 @@ public class PipeItemsFluidSupplier extends CoreRoutedPipe implements IRequestIt
 			return;
 		}
 		super.throttledUpdateEntity();
+		if (justLoaded) {
+			// The pipes that still have orders of this one tell it while the world loads.
+			justLoaded = false;
+			return;
+		}
 
 		for (NeighborTileEntity<BlockEntity> neighbor : getAdjacent().fluidTanks()) {
 			final ITankUtil tankUtil = LPNeighborTileEntityKt.getTankUtil(neighbor);
@@ -238,6 +244,7 @@ public class PipeItemsFluidSupplier extends CoreRoutedPipe implements IRequestIt
 	@Override
 	public void readFromNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider) {
 		super.readFromNBT(nbttagcompound, provider);
+		justLoaded = true;
 		dummyInventory.readFromNBT(nbttagcompound, provider, "");
 		requestPartials = nbttagcompound.getBoolean("requestpartials");
 	}
@@ -278,6 +285,11 @@ public class PipeItemsFluidSupplier extends CoreRoutedPipe implements IRequestIt
 	@Override
 	public void itemLost(ItemIdentifierStack item, IAdditionalTargetInformation info) {
 		decreaseRequested(item);
+	}
+
+	@Override
+	public void itemExpected(ItemIdentifierStack item, IAdditionalTargetInformation info) {
+		requestedItems.merge(item.getItem(), item.getStackSize(), Integer::sum);
 	}
 
 	@Override

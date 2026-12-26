@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import com.google.common.collect.BiMap;
 import com.google.common.collect.HashBiMap;
@@ -107,6 +108,14 @@ public class LPItemList implements Iterable<LPTravelingItem> {
 	@Override
 	public Iterator<LPTravelingItem> iterator() {
 		return items.values().iterator();
+	}
+
+	/**
+	 * Also looks at what was loaded and has not started to move yet.
+	 */
+	void forEachIncludingLoaded(Consumer<LPTravelingItem> action) {
+		items.values().forEach(action);
+		toLoad.forEach(action);
 	}
 
 	void clear() {

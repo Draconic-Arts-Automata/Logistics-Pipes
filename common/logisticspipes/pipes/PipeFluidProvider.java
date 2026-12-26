@@ -464,6 +464,11 @@ public class PipeFluidProvider extends FluidRoutedPipe implements ICraftFluids {
 	}
 
 	@Override
+	public int useHeldFluid(FluidIdentifierStack held) {
+		return fillTanksWithSameFluid(held);
+	}
+
+	@Override
 	public boolean canInsertToTanks() {
 		return true;
 	}
