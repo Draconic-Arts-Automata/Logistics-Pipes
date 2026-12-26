@@ -71,3 +71,8 @@ Radioactive Waste Barrel accepts them.
 
 - Fluids and chemicals as the product of a crafting pipe.
 - Chemicals in AE2 storage through Applied Mekanistics.
+
+## Tests
+
+`gradlew runGameTestServer` runs the chemical tests with Mekanism in place. With `-PwithoutMekanism` the same
+command leaves Mekanism out, which shows that the mod loads and works without it.
