@@ -19,8 +19,10 @@ import logisticspipes.interfaces.IHeadUpDisplayRenderer;
 import logisticspipes.interfaces.IHeadUpDisplayRendererProvider;
 import logisticspipes.interfaces.IOrderManagerContentReceiver;
 import logisticspipes.interfaces.routing.IAdditionalTargetInformation;
+import logisticspipes.interfaces.routing.ICraftFluids;
 import logisticspipes.interfaces.routing.ICraftItems;
 import logisticspipes.interfaces.routing.IFilter;
+import logisticspipes.interfaces.routing.IRequestFluid;
 import logisticspipes.interfaces.routing.IRequestItems;
 import logisticspipes.interfaces.routing.IRequireReliableTransport;
 import logisticspipes.modules.LogisticsModule.ModulePositionType;
@@ -40,12 +42,16 @@ import logisticspipes.request.IPromise;
 import logisticspipes.request.RequestTree;
 import logisticspipes.request.RequestTreeNode;
 import logisticspipes.request.resources.IResource;
+import logisticspipes.routing.FluidLogisticsPromise;
 import logisticspipes.routing.LogisticsPromise;
 import logisticspipes.routing.order.IOrderInfoProvider.ResourceType;
+import logisticspipes.routing.order.IOrderInfoProvider;
+import logisticspipes.routing.order.LogisticsFluidOrderManager;
 import logisticspipes.routing.order.LogisticsItemOrderManager;
 import logisticspipes.routing.order.LogisticsOrder;
 import logisticspipes.textures.Textures;
 import logisticspipes.textures.Textures.TextureType;
+import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.IHavePriority;
 import logisticspipes.utils.PlayerCollectionList;
 import logisticspipes.utils.item.ItemIdentifier;
@@ -58,7 +64,7 @@ import net.minecraft.world.level.Level;
 import com.google.common.base.Preconditions;
 
 @CCType(name = "LogisticsPipes:Crafting")
-public class PipeItemsCraftingLogistics extends CoreRoutedPipe implements ICraftItems, IRequireReliableTransport, IHeadUpDisplayRendererProvider, IChangeListener, IOrderManagerContentReceiver, IHavePriority {
+public class PipeItemsCraftingLogistics extends CoreRoutedPipe implements ICraftItems, ICraftFluids, IRequireReliableTransport, IHeadUpDisplayRendererProvider, IChangeListener, IOrderManagerContentReceiver, IHavePriority {
 
 	protected final ModuleCrafter craftingModule;
 
@@ -84,6 +90,42 @@ public class PipeItemsCraftingLogistics extends CoreRoutedPipe implements ICraft
 		while (orderItemManager.hasOrders(ResourceType.CRAFTING, ResourceType.EXTRA)) {
 			orderItemManager.sendFailed();
 		}
+		while (getFluidOrderManager().hasOrders(ResourceType.CRAFTING, ResourceType.EXTRA)) {
+			getFluidOrderManager().sendFailed();
+		}
+	}
+
+	@Override
+	protected LogisticsFluidOrderManager createFluidOrderManager() {
+		return new LogisticsFluidOrderManager(this, this);
+	}
+
+	@Override
+	protected boolean takesFluidsFromMachine() {
+		return craftingModule.makesFluids();
+	}
+
+	@Override
+	public Collection<FluidIdentifier> getCraftedFluids() {
+		return craftingModule.getCraftedFluids();
+	}
+
+	@Override
+	public Map<FluidIdentifier, Integer> getAvailableFluids() {
+		return craftingModule.getAvailableFluids();
+	}
+
+	@Override
+	public IOrderInfoProvider fullFill(FluidLogisticsPromise promise, IRequestFluid destination, ResourceType type,
+			IAdditionalTargetInformation info) {
+		return craftingModule.fullFill(promise, destination, type, info);
+	}
+
+	/**
+	 * The fluid orders, counted in buckets.
+	 */
+	private int getFluidTodo() {
+		return Math.ceilDiv(getFluidOrderManager().totalAmountCountInAllOrders(), 1000);
 	}
 
 	@Override
@@ -156,7 +198,7 @@ public class PipeItemsCraftingLogistics extends CoreRoutedPipe implements ICraft
 
 	@Override
 	public int getTodo() {
-		return Objects.requireNonNull(orderItemManager).totalAmountCountInAllOrders();
+		return Objects.requireNonNull(orderItemManager).totalAmountCountInAllOrders() + getFluidTodo();
 	}
 
 	@Override
@@ -200,6 +242,7 @@ public class PipeItemsCraftingLogistics extends CoreRoutedPipe implements ICraft
 	private void checkContentUpdate() {
 		doContentUpdate = false;
 		LinkedList<ItemIdentifierStack> all = Objects.requireNonNull(orderItemManager).getContentList(getWorld());
+		all.addAll(getFluidOrderManager().getContentList(getWorld()));
 		if (!oldList.equals(all)) {
 			oldList.clear();
 			oldList.addAll(all);
@@ -220,7 +263,7 @@ public class PipeItemsCraftingLogistics extends CoreRoutedPipe implements ICraft
 
 	@Override
 	public double getLoadFactor() {
-		return (Objects.requireNonNull(orderItemManager).totalAmountCountInAllOrders() + 63.0) / 64.0;
+		return (getTodo() + 63.0) / 64.0;
 	}
 
 	/* ComputerCraftCommands */

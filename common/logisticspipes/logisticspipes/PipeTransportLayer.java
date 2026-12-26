@@ -3,6 +3,7 @@ package logisticspipes.logisticspipes;
 import java.util.LinkedList;
 
 import logisticspipes.pipes.basic.CoreRoutedPipe;
+import logisticspipes.pipes.basic.fluid.FluidRoutedPipe;
 import logisticspipes.routing.IRouter;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -60,6 +61,11 @@ public class PipeTransportLayer extends TransportLayer {
 				.filter(neighbor -> {
 					if (router.isRoutedExit(neighbor.getDirection())) return false;
 					final CoreRoutedPipe routerPipe = router.getPipe();
+					// An item pipe can be connected to a tank for the fluids alone.
+					if (!(routerPipe instanceof FluidRoutedPipe) && !neighbor.canHandleItems()
+							&& neighbor.canHandleFluids() && !neighbor.isLogisticsPipe()) {
+						return false;
+					}
 					return routerPipe == null || !routerPipe.isLockedExit(neighbor.getDirection());
 				})
 				.forEach(neighbor -> possibleDirection.add(neighbor.getDirection()));

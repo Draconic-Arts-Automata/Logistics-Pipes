@@ -2,6 +2,7 @@ package logisticspipes.request;
 
 import logisticspipes.interfaces.routing.IAdditionalTargetInformation;
 import logisticspipes.request.resources.IResource;
+import logisticspipes.utils.FluidIdentifierStack;
 import logisticspipes.utils.item.ItemIdentifierStack;
 
 public interface IReqCraftingTemplate extends ICraftingTemplate {
@@ -11,4 +12,6 @@ public interface IReqCraftingTemplate extends ICraftingTemplate {
 	void addUndeliverable(IResource requirement);
 
 	void addByproduct(ItemIdentifierStack byproductItem);
+
+	void addFluidByproduct(FluidIdentifierStack byproduct);
 }

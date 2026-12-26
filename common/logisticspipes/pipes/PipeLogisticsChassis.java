@@ -7,6 +7,13 @@
 
 package logisticspipes.pipes;
 
+import logisticspipes.interfaces.routing.ICraftFluids;
+import logisticspipes.interfaces.routing.IRequestFluid;
+import logisticspipes.modules.ModuleCrafter;
+import logisticspipes.request.resources.FluidResource;
+import logisticspipes.routing.FluidLogisticsPromise;
+import logisticspipes.routing.order.IOrderInfoProvider;
+import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.SafeNbt;
 import java.util.Collection;
 import java.util.Collections;
@@ -18,6 +25,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
 
@@ -107,7 +115,7 @@ import org.jetbrains.annotations.NotNull;
 
 @CCType(name = "LogisticsChassiePipe")
 public abstract class PipeLogisticsChassis extends CoreRoutedPipe
-		implements ICraftItems, IBufferItems, ISimpleInventoryEventHandler, ISendRoutedItem, IProvideItems,
+		implements ICraftItems, ICraftFluids, IBufferItems, ISimpleInventoryEventHandler, ISendRoutedItem, IProvideItems,
 		IHeadUpDisplayRendererProvider, ISendQueueContentRecieiver, IChassisPipe, PropertyHolder {
 
 	private final ChassisModule module;
@@ -315,6 +323,9 @@ public abstract class PipeLogisticsChassis extends CoreRoutedPipe
 	public void onAllowedRemoval() {
 		moduleInventory.removeListener(this);
 		if (MainProxy.isServer(getWorld())) {
+			while (getFluidOrderManager().size() > 0) {
+				getFluidOrderManager().sendFailed();
+			}
 			for (int i = 0; i < getChassisSize(); i++) {
 				LogisticsModule x = getSubModule(i);
 				if (x instanceof ILegacyActiveModule) {
@@ -522,6 +533,8 @@ public abstract class PipeLogisticsChassis extends CoreRoutedPipe
 			if (x instanceof ILegacyActiveModule) {
 				ILegacyActiveModule y = (ILegacyActiveModule) x;
 				y.canProvide(tree, root, filters);
+			} else if (x instanceof ModuleCrafter crafter && tree.getRequestType() instanceof FluidResource) {
+				crafter.canProvide(tree, root, filters);
 			}
 		}
 	}
@@ -646,8 +659,11 @@ public abstract class PipeLogisticsChassis extends CoreRoutedPipe
 
 	@Override
 	public void collectSpecificInterests(Collection<ItemIdentifier> itemIdentifiers) {
-		// if we don't have a pointed inventory we can't be interested in anything
 		if (pointedAdjacentProperty.getValue().inventories().isEmpty()) {
+			// Without an inventory there can only be tanks, which a crafter may take fluids out of.
+			if (!pointedAdjacentProperty.getValue().fluidTanks().isEmpty()) {
+				crafters().forEach(crafter -> crafter.collectFluidInterests(itemIdentifiers));
+			}
 			return;
 		}
 
@@ -711,11 +727,42 @@ public abstract class PipeLogisticsChassis extends CoreRoutedPipe
 		return getChassisSize();
 	}
 
+	/** ICraftFluids */
+	private Stream<ModuleCrafter> crafters() {
+		return IntStream.range(0, getChassisSize()).mapToObj(this::getSubModule)
+				.filter(ModuleCrafter.class::isInstance).map(ModuleCrafter.class::cast);
+	}
+
+	@Override
+	protected boolean takesFluidsFromMachine() {
+		return crafters().anyMatch(ModuleCrafter::makesFluids);
+	}
+
+	@Override
+	public Collection<FluidIdentifier> getCraftedFluids() {
+		return crafters().flatMap(crafter -> crafter.getCraftedFluids().stream()).collect(Collectors.toSet());
+	}
+
+	@Override
+	public Map<FluidIdentifier, Integer> getAvailableFluids() {
+		return Map.of();
+	}
+
+	@Override
+	public IOrderInfoProvider fullFill(FluidLogisticsPromise promise, IRequestFluid destination, ResourceType type,
+			IAdditionalTargetInformation info) {
+		return getFluidOrderManager().addCraftingOrder(promise, destination, info);
+	}
+
 	/** ICraftItems */
 	public final LinkedList<LogisticsOrder> extras = new LinkedList<>();
 
 	@Override
 	public void registerExtras(IPromise promise) {
+		if (promise instanceof FluidLogisticsPromise fluid) {
+			getFluidOrderManager().addExtra(fluid.liquid, fluid.amount);
+			return;
+		}
 		if (!(promise instanceof LogisticsPromise)) {
 			throw new UnsupportedOperationException("Extra has to be an item for a chassis pipe");
 		}

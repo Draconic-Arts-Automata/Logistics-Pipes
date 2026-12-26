@@ -1,5 +1,6 @@
 package logisticspipes.routing;
 
+import logisticspipes.interfaces.routing.ICraft;
 import logisticspipes.interfaces.routing.IProvideFluids;
 import logisticspipes.request.IExtraPromise;
 import logisticspipes.request.resources.IResource;
@@ -26,7 +27,9 @@ public class FluidLogisticsExtraPromise extends FluidLogisticsPromise implements
 
 	@Override
 	public void registerExtras(IResource requestType) {
-		// IProvideFluids does not implement ICraft; no crafting extras to register.
+		if (sender instanceof ICraft crafter) {
+			crafter.registerExtras(this);
+		}
 	}
 
 	@Override

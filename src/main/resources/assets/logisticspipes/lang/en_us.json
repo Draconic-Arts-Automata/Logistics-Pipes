@@ -294,6 +294,8 @@
   "gui.crafting.Import": "Import",
   "gui.crafting.Open": "Open",
   "gui.crafting.Output": "Output",
+  "gui.crafting.FluidOutput": "Makes",
+  "gui.crafting.FluidExtra": "Extra",
   "gui.crafting.Satellite": "Satellite",
   "gui.crafting.Off": "Off",
   "gui.crafting.Priority": "Priority",

@@ -161,13 +161,23 @@ public final class KeptContentTests {
                 .thenIdle(late == 0 ? 0 : late + pause + 2);
         }
         sequence
-            .thenWaitUntil(() -> assertBarrel(helper, targetPos, Items.COBBLESTONE, 640))
+            .thenWaitUntil(() -> {
+                int left = LPTestHelper.count(source(helper, sourcePos), Items.COBBLESTONE);
+                int there = LPTestHelper.count(source(helper, targetPos), Items.COBBLESTONE);
+                if (there != 640) {
+                    throw LPTestHelper.failure("The supplier has %d of 640, and %d of 1280 are left", there, left);
+                }
+            })
             .thenIdle(700)
             .thenExecute(() -> {
                 assertBarrel(helper, targetPos, Items.COBBLESTONE, 640);
                 assertBarrel(helper, sourcePos, Items.COBBLESTONE, 640);
             })
             .thenSucceed();
+    }
+
+    private static BarrelBlockEntity source(GameTestHelper helper, BlockPos pos) {
+        return LPTestHelper.blockEntity(helper, pos, BarrelBlockEntity.class);
     }
 
     /**

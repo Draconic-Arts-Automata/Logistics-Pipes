@@ -5,6 +5,7 @@ import logisticspipes.api.IRoutedPowerProvider;
 import logisticspipes.logisticspipes.IRoutedItem;
 import logisticspipes.modules.LogisticsModule;
 import logisticspipes.pipes.basic.debug.DebugLogController;
+import logisticspipes.routing.order.LogisticsFluidOrderManager;
 import logisticspipes.routing.order.LogisticsItemOrderManager;
 import logisticspipes.utils.CacheHolder;
 import logisticspipes.utils.item.ItemIdentifier;
@@ -40,6 +41,8 @@ public interface IPipeServiceProvider extends IRoutedPowerProvider, ISpawnPartic
 	 * to interact and send items you need to know about orders, upgrades, and have the ability to send
 	 */
 	LogisticsItemOrderManager getItemOrderManager();
+
+	LogisticsFluidOrderManager getFluidOrderManager();
 
 	void queueRoutedItem(IRoutedItem routedItem, Direction from);
 

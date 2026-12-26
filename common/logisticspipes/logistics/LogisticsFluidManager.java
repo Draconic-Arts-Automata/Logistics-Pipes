@@ -1,16 +1,21 @@
 package logisticspipes.logistics;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 
+import logisticspipes.interfaces.routing.ICraftFluids;
+import logisticspipes.interfaces.routing.IFilter;
 import logisticspipes.particle.Particles;
+import logisticspipes.request.resources.FluidResource;
 import logisticspipes.world.item.LPItems;
 import logisticspipes.interfaces.routing.IFluidSink;
 import logisticspipes.interfaces.routing.IProvideFluids;
@@ -144,5 +149,24 @@ public class LogisticsFluidManager implements ILogisticsFluidManager {
 		return allAvailableItems.entrySet().stream()
 				.map(item -> new FluidIdentifierStack(item.getKey(), item.getValue()))
 				.collect(Collectors.toCollection(TreeSet::new));
+	}
+
+	@Override
+	public Set<FluidIdentifier> getCraftableFluids(List<ExitRoute> validDestinations) {
+		Set<FluidIdentifier> craftable = new HashSet<>();
+		for (ExitRoute r : validDestinations) {
+			if (r == null || !r.containsFlag(PipeRoutingConnectionType.canRequestFrom)
+					|| !(r.destination.getPipe() instanceof ICraftFluids crafter)
+					|| r.filters.stream().anyMatch(IFilter::blockCrafting)) {
+				continue;
+			}
+			for (FluidIdentifier fluid : crafter.getCraftedFluids()) {
+				if (r.filters.stream().noneMatch(filter ->
+						filter.isBlocked() == filter.isFilteredItem(new FluidResource(fluid, 1, null)))) {
+					craftable.add(fluid);
+				}
+			}
+		}
+		return craftable;
 	}
 }

@@ -90,7 +90,7 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 	public ExternalCraftingOrder addExternalCraftingOrder(ItemIdentifierStack stack, IRequestItems requester,
 			IAdditionalTargetInformation info, int ownerSlot, IExternalCrafter.Job job) {
 		ExternalCraftingOrder order =
-				new ExternalCraftingOrder(new DictResource(stack, null), requester, info, ownerSlot, job, false, null);
+				new ExternalCraftingOrder(new DictResource(stack, null), requester, info, ownerSlot, new ExternalRequest(job));
 		orders.addLast(order);
 		listen();
 		return order;
@@ -192,8 +192,8 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 		if (destination == null) {
 			order = new LogisticsItemOrderExtra(resource, null, ResourceType.EXTRA, null);
 		} else if (saved.externalOwner().isPresent()) {
-			order = new ExternalCraftingOrder(resource, destination, info, saved.externalOwner().get(), null,
-					saved.accepted(), saved.reference().orElse(null));
+			order = new ExternalCraftingOrder(resource, destination, info, saved.externalOwner().get(),
+					new ExternalRequest(saved.accepted(), saved.reference().orElse(null)));
 		} else {
 			order = new LogisticsItemOrder(resource, destination, saved.type(), info);
 		}
@@ -246,12 +246,13 @@ public class LogisticsItemOrderManager extends LogisticsOrderManager<LogisticsIt
 			boolean accepted = false;
 			Optional<String> reference = Optional.empty();
 			if (order instanceof ExternalCraftingOrder external) {
-				if (external.hasFailed()) {
+				ExternalRequest request = external.getRequest();
+				if (request.hasFailed()) {
 					return null;
 				}
 				externalOwner = Optional.of(external.getOwnerSlot());
-				accepted = external.isAccepted();
-				reference = Optional.ofNullable(external.getReference());
+				accepted = request.isAccepted();
+				reference = Optional.ofNullable(request.getReference());
 			}
 			long[] flags = order.getResource().getBitSet().toLongArray();
 			return new SavedItemOrder(order.getResource().getItem(), order.getAmount(),

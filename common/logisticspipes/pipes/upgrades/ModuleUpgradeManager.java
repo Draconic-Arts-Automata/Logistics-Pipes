@@ -183,6 +183,8 @@ public class ModuleUpgradeManager implements ISimpleInventoryEventHandler, ISlot
 
 	public void readFromNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider, String prefix) {
 		internalInv.readFromNBT(nbttagcompound, provider, "ModuleUpgradeInventory_" + prefix);
+		// Without this the upgrades are there after loading and do nothing.
+		InventoryChanged(internalInv);
 	}
 
 	public void writeToNBT(CompoundTag nbttagcompound, HolderLookup.Provider provider, String prefix) {

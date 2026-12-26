@@ -1,11 +1,13 @@
 package logisticspipes.logistics;
 
 import java.util.List;
+import java.util.Set;
 import java.util.TreeSet;
 import javax.annotation.Nullable;
 
 import logisticspipes.routing.ExitRoute;
 import logisticspipes.routing.IRouter;
+import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.FluidIdentifierStack;
 import logisticspipes.utils.FluidSinkReply;
 import logisticspipes.utils.item.ItemIdentifierStack;
@@ -22,4 +24,9 @@ public interface ILogisticsFluidManager {
 	@Nullable FluidIdentifierStack getFluidFromContainer(ItemIdentifierStack stack, HolderLookup.Provider provider);
 
 	TreeSet<FluidIdentifierStack> getAvailableFluid(List<ExitRoute> list);
+
+	/**
+	 * The fluids and chemicals that can be made to order.
+	 */
+	Set<FluidIdentifier> getCraftableFluids(List<ExitRoute> list);
 }

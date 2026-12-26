@@ -4,7 +4,7 @@ import java.util.List;
 
 import logisticspipes.interfaces.routing.IAdditionalTargetInformation;
 import logisticspipes.interfaces.routing.ICraft;
-import logisticspipes.interfaces.routing.ICraftItems;
+import logisticspipes.interfaces.routing.IRequestItems;
 import logisticspipes.request.resources.IResource;
 import logisticspipes.utils.item.ItemIdentifierStack;
 import logisticspipes.utils.tuples.Pair;
@@ -31,7 +31,7 @@ public interface ICraftingTemplate extends Comparable<ICraftingTemplate> {
 
 	int compareStack(ItemIdentifierStack stack);
 
-	int compareCrafter(ICraftItems crafter);
+	int compareCrafter(IRequestItems crafter);
 
 	/**
 	 * How many of {@code wanted} crafting sets the crafter can actually make, for a crafter that

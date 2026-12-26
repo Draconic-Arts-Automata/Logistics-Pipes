@@ -48,6 +48,7 @@ import logisticspipes.proxy.MainProxy;
 import logisticspipes.proxy.SimpleServiceLocator;
 import logisticspipes.proxy.computers.interfaces.CCCommand;
 import logisticspipes.proxy.computers.interfaces.CCType;
+import logisticspipes.request.ExternalCalculations;
 import logisticspipes.request.ICraftingTemplate;
 import logisticspipes.request.IPromise;
 import logisticspipes.request.ItemCraftingTemplate;
@@ -102,12 +103,6 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 	 * system had not taken on yet, waits for the system to be ready again before it fails.
 	 */
 	private static final int RESTART_PATIENCE_TICKS = SharedConstants.TICKS_PER_MINUTE;
-
-	/**
-	 * How long a crafting order whose request is no longer being made waits for something to send before
-	 * it fails: a moment, for a network that is just being put together again.
-	 */
-	private static final int ENDED_PATIENCE_TICKS = 5 * SharedConstants.TICKS_PER_SECOND;
 
 	public final ArrayList<ItemIdentifierStack> displayList = new ArrayList<>();
 	public final ItemIdentifierInventoryProperty filterInventory = new ItemIdentifierInventoryProperty(
@@ -258,7 +253,9 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 			ItemIdentifier item = order.getResource().getItem();
 			boolean nothingToSend = state == IExternalCrafter.State.PENDING
 				|| availableForCrafting(orderManager, item) <= 0;
-			if (hasRunDry((ExternalCraftingOrder) order, state, nothingToSend)) {
+			Level level = getWorld();
+			if (level != null && ((ExternalCraftingOrder) order).getRequest()
+					.hasRunDry(state, nothingToSend, level.getGameTime())) {
 				orderManager.sendFailed();
 				continue;
 			}
@@ -281,67 +278,18 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 		}
 	}
 
-	/**
-	 * Whether nothing more will come for an order: the system is no longer making it, because it was
-	 * cancelled there or because someone else took the result, and there has been nothing to send for a
-	 * while.
-	 */
-	private boolean hasRunDry(ExternalCraftingOrder order, IExternalCrafter.State state, boolean nothingToSend) {
-		Level level = getWorld();
-		if (state != IExternalCrafter.State.ENDED || !nothingToSend || level == null) {
-			order.clearEnded();
-			return false;
-		}
-		return order.markEnded(level.getGameTime()) >= ENDED_PATIENCE_TICKS;
-	}
-
 	private boolean isOwn(LogisticsItemOrder order) {
 		return order instanceof ExternalCraftingOrder external && external.getOwnerSlot() == getPositionInt();
 	}
 
 	/**
-	 * The request behind one of this provider's crafting orders. An order read back from the saved
-	 * world has none yet: when the system had taken it on, it is looked up there, since the system
-	 * saves its jobs too; otherwise it is handed to the system again once that is ready, or failed
-	 * when it does not come back.
-	 *
-	 * @return the request, or null while the order has to wait for the system
+	 * The request behind one of this provider's crafting orders, or null while the order has to wait for
+	 * the autocrafting system.
 	 */
 	@Nullable
 	private IExternalCrafter.Job jobOf(ExternalCraftingOrder order) {
-		IExternalCrafter.Job job = order.getJob();
-		if (job != null) {
-			return job;
-		}
-		if (order.isAccepted()) {
-			String reference = order.getReference();
-			if (reference == null) {
-				job = IExternalCrafter.SettledJob.ACCEPTED;
-			} else {
-				ItemIdentifier item = order.getResource().getItem();
-				IExternalCrafter crafter = findCrafterFor(item);
-				if (crafter == null) {
-					// Its pattern may be gone since, and the system still be making this one.
-					crafter = externalCrafters().findFirst().orElse(null);
-				}
-				if (crafter == null) {
-					return null;
-				}
-				job = crafter.resumeCrafting(item, reference);
-			}
-		} else {
-			ItemIdentifier item = order.getResource().getItem();
-			IExternalCrafter crafter = findCrafterFor(item);
-			if (crafter != null) {
-				job = crafter.startCrafting(item, order.getAmount());
-			} else if (ticksRun >= RESTART_PATIENCE_TICKS) {
-				job = IExternalCrafter.SettledJob.FAILED;
-			} else {
-				return null;
-			}
-		}
-		order.setJob(job);
-		return job;
+		return order.getRequest().findJob(order.getResource().getItem(), order.getAmount(), this::findCrafterFor,
+				() -> externalCrafters().findFirst().orElse(null), ticksRun >= RESTART_PATIENCE_TICKS);
 	}
 
 	/**
@@ -385,8 +333,8 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 				orderManager.deferSend();
 				continue;
 			}
-			if (order instanceof ExternalCraftingOrder external && external.getJob() != null) {
-				external.getJob().cancel();
+			if (order instanceof ExternalCraftingOrder external) {
+				external.getRequest().cancel();
 			}
 			orderManager.sendFailed();
 		}
@@ -505,7 +453,8 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 
 	@Nullable
 	private IExternalCrafter findCrafterFor(ItemIdentifier item) {
-		if (filterBlocksItem(item)) {
+		// A container stands for the fluid in it, which is for a fluid provider to ask for.
+		if (item.isFluidContainer() || filterBlocksItem(item)) {
 			return null;
 		}
 		return inventoriesFor(item).map(IInventoryUtil::getExternalCrafter).filter(Objects::nonNull)
@@ -550,7 +499,7 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 	public Set<ItemIdentifier> craftableItems() {
 		return externalCrafters()
 				.flatMap(crafter -> crafter.getCraftables().stream())
-				.filter(item -> !filterBlocksItem(item))
+				.filter(item -> !item.isFluidContainer() && !filterBlocksItem(item))
 				.collect(Collectors.toSet());
 	}
 
@@ -831,36 +780,21 @@ public class ModuleProvider extends LogisticsModule implements SneakyDirection, 
 	 */
 	private static final class ExternalCraftingTemplate extends ItemCraftingTemplate {
 
-		private final IExternalCrafter crafter;
-		/**
-		 * Calculations already made for this request, by amount: the request tree asks the same
-		 * question more than once while it balances crafters.
-		 */
-		private final Map<Integer, IExternalCrafter.Calculation> calculations = new TreeMap<>();
-		private Map<ItemIdentifier, Integer> lastMissing = Map.of();
+		private final ExternalCalculations calculations;
 
 		private ExternalCraftingTemplate(ItemIdentifier item, IExternalCrafter crafter, ModuleProvider provider) {
 			super(new ItemIdentifierStack(item, 1), provider, 0);
-			this.crafter = crafter;
+			calculations = new ExternalCalculations(crafter, item);
 		}
 
 		@Override
 		public int getMaxCraftingSets(int wanted) {
-			IExternalCrafter.Calculation calculation = calculations.computeIfAbsent(wanted,
-					amount -> crafter.calculate(result.getItem(), amount));
-			if (calculation.craftable() < wanted) {
-				lastMissing = calculation.missing();
-			}
-			return calculation.craftable();
+			return calculations.getCraftable(wanted);
 		}
 
 		@Override
 		public List<IResource> getMissingFor(int sets) {
-			// What the system said it lacks for the amount it was last short of, as a terminal says.
-			return lastMissing.entrySet().stream()
-					.map(entry -> (IResource) new ItemResource(new ItemIdentifierStack(entry.getKey(), entry.getValue()),
-							null))
-					.collect(Collectors.toList());
+			return calculations.getMissing();
 		}
 	}
 }

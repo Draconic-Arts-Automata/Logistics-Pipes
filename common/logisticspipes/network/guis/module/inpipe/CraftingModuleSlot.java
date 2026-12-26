@@ -83,6 +83,9 @@ public class CraftingModuleSlot extends ModuleCoordinatesGuiProvider {
 		if (hasByproductExtractor) {
 			dummy.addDummySlot(10, 197, 104);
 		}
+		for (int slot : ModuleCrafter.getFluidProductSlots(liquidCrafter, hasByproductExtractor)) {
+			dummy.addFluidSlot(slot, module.liquidInventory, 0, 0);
+		}
 
 		for (int Y = 0; Y < cleanupSize; Y++) {
 			for (int X = 0; X < 3; X++) {
