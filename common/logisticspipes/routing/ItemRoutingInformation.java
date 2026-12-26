@@ -1,5 +1,7 @@
 package logisticspipes.routing;
 
+import logisticspipes.pipes.PipeLogisticsChassis.ChassiTargetInformation;
+import logisticspipes.modules.ModuleCrafter.CraftingChassisInformation;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -72,6 +74,12 @@ public class ItemRoutingInformation {
 		arrived = nbttagcompound.getBoolean("arrived");
 		bufferCounter = nbttagcompound.getInt("bufferCounter");
 		transportMode = TransportMode.values()[nbttagcompound.getInt("transportMode")];
+		if (nbttagcompound.contains("moduleSlot")) {
+			int moduleSlot = nbttagcompound.getInt("moduleSlot");
+			targetInfo = nbttagcompound.contains("craftingSlot")
+					? new CraftingChassisInformation(nbttagcompound.getInt("craftingSlot"), moduleSlot)
+					: new ChassiTargetInformation(moduleSlot);
+		}
 		ItemStack stack = ItemStackLoader.loadAndFixItemStackFromNBT(nbttagcompound.getCompound("Item"), provider);
 		setItem(ItemIdentifierStack.getFromStack(stack));
 	}
@@ -83,9 +91,15 @@ public class ItemRoutingInformation {
 		nbttagcompound.putBoolean("arrived", arrived);
 		nbttagcompound.putInt("bufferCounter", bufferCounter);
 		nbttagcompound.putInt("transportMode", transportMode.ordinal());
+		if (targetInfo instanceof ChassiTargetInformation chassis) {
+			nbttagcompound.putInt("moduleSlot", chassis.getModuleSlot());
+		}
+		if (targetInfo instanceof CraftingChassisInformation crafting) {
+			nbttagcompound.putInt("craftingSlot", crafting.getCraftingSlot());
+		}
 
 		CompoundTag nbttagcompound2 = new CompoundTag();
-		nbttagcompound.put("Item", getItem().makeNormalStack().save(provider, nbttagcompound2));
+		nbttagcompound.put("Item", ItemStackLoader.save(getItem().makeNormalStack(), provider, nbttagcompound2));
 	}
 
 	// the global LP tick in which getTickToTimeOut returns 0.

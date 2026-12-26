@@ -37,8 +37,11 @@
 
 package network.rs485.logisticspipes.property
 
+import org.apache.logging.log4j.LogManager
 import net.minecraft.core.HolderLookup
 import net.minecraft.nbt.CompoundTag
+
+private val LOGGER = LogManager.getLogger("logisticspipes")
 
 typealias ObserverCallback<V> = (Property<V>) -> Unit
 
@@ -49,7 +52,12 @@ fun Collection<Property<*>>.removeObserver(callback: ObserverCallback<*>) =
     forEach { prop -> prop.propertyObservers.remove(callback) }
 
 fun Collection<Property<*>>.readFromNBT(tag: CompoundTag, provider: HolderLookup.Provider) = forEach { prop ->
-    prop.readFromNBT(tag, provider)
+    // One setting that cannot be read is no reason to lose the others.
+    try {
+        prop.readFromNBT(tag, provider)
+    } catch (e: RuntimeException) {
+        LOGGER.error("Could not load the setting ${prop.tagKey}; the others are kept", e)
+    }
 }
 
 fun Collection<Property<*>>.writeToNBT(tag: CompoundTag, provider: HolderLookup.Provider) = forEach { prop ->

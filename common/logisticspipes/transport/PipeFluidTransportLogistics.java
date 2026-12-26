@@ -1,5 +1,8 @@
 package logisticspipes.transport;
 
+import logisticspipes.utils.FluidIdentifierStack;
+import java.util.ArrayList;
+import java.util.List;
 import logisticspipes.network.PacketHandler;
 import logisticspipes.network.abstractpackets.ModernPacket;
 import logisticspipes.network.packets.pipe.PipeFluidUpdate;
@@ -158,6 +161,33 @@ public class PipeFluidTransportLogistics extends PipeTransportLogistics {
 		nbttagcompound.put("tank[middle]", subTag);
 	}
 
+	@Override
+	protected boolean hasContent() {
+		if (!internalTank.isEmpty()) {
+			return true;
+		}
+		for (FluidTank tank : sideTanks) {
+			if (!tank.isEmpty()) {
+				return true;
+			}
+		}
+		return super.hasContent();
+	}
+
+	@Override
+	protected List<FluidIdentifierStack> takeFluidsInside() {
+		List<FluidIdentifierStack> fluids = super.takeFluidsInside();
+		List<FluidTank> tanks = new ArrayList<>(List.of(sideTanks));
+		tanks.add(internalTank);
+		for (FluidTank tank : tanks) {
+			if (!tank.isEmpty()) {
+				fluids.add(FluidIdentifierStack.getFromStack(tank.getFluid()));
+				tank.setFluid(FluidStack.EMPTY);
+			}
+		}
+		return fluids;
+	}
+
 	public int getInnerCapacity() {
 		return 10000;
 	}
@@ -176,7 +206,10 @@ public class PipeFluidTransportLogistics extends PipeTransportLogistics {
 					FluidStack stack = sideTanks[direction.ordinal()].getFluid();
 					if (stack != null && !stack.isEmpty()) {
 						sideTanks[direction.ordinal()].setFluid(FluidStack.EMPTY);
-						internalTank.fill(stack, IFluidHandler.FluidAction.EXECUTE);
+						stack.shrink(internalTank.fill(stack.copy(), IFluidHandler.FluidAction.EXECUTE));
+						if (!stack.isEmpty()) {
+							(getFluidPipe().canInsertToTanks() ? arrivedFluids : strandedFluids).add(FluidIdentifierStack.getFromStack(stack));
+						}
 					}
 				}
 				if (renderCache[direction.ordinal()] != null) {

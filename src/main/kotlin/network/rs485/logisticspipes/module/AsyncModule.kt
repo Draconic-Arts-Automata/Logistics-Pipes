@@ -37,6 +37,7 @@
 
 package network.rs485.logisticspipes.module
 
+import net.neoforged.fml.loading.FMLEnvironment
 import network.rs485.grow.Coroutines
 import logisticspipes.LogisticsPipes
 import logisticspipes.modules.LogisticsModule
@@ -88,7 +89,7 @@ abstract class AsyncModule<S, C> : LogisticsModule() {
                             tickAsync(setup)
                         }
                     } catch (e: RuntimeException) {
-                        val isGamePaused = world?.isClientSide == false && Minecraft.getInstance().isPaused
+                        val isGamePaused = FMLEnvironment.dist.isClient && Minecraft.getInstance().isPaused
                         if (e !is TimeoutCancellationException && !isGamePaused) {
                             val connected = connectedEntity?.let { " connected to $it at ${it.blockPos}" } ?: ""
                             LogisticsPipes.LOG.error("Error in ticking async module $module$connected", e)

@@ -7,6 +7,7 @@
 
 package logisticspipes.pipes;
 
+import logisticspipes.utils.SafeNbt;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -348,6 +349,14 @@ public abstract class PipeLogisticsChassis extends CoreRoutedPipe
 	}
 
 	@Override
+	public void itemExpected(ItemIdentifierStack item, IAdditionalTargetInformation info) {
+		if (info instanceof ChassiTargetInformation target
+				&& getSubModule(target.moduleSlot) instanceof IRequireReliableTransport requester) {
+			requester.itemExpected(item, info);
+		}
+	}
+
+	@Override
 	public void itemLost(ItemIdentifierStack item, IAdditionalTargetInformation info) {
 		if (MainProxy.isServer(getWorld())) {
 			if (info instanceof ChassiTargetInformation) {
@@ -405,7 +414,8 @@ public abstract class PipeLogisticsChassis extends CoreRoutedPipe
 				if (current != next) {
 					module.installModule(i, next);
 					if (!MainProxy.isClient(getWorld())) {
-						ItemModuleInformationManager.readInformation(stack, next);
+						SafeNbt.part(() -> "the settings of " + stack + " in " + this,
+								() -> ItemModuleInformationManager.readInformation(stack, next));
 					}
 					next.finishInit();
 				}

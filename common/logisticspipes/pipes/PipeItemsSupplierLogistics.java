@@ -63,6 +63,11 @@ public class PipeItemsSupplierLogistics extends CoreRoutedPipe implements IReque
 	}
 
 	@Override
+	public void itemExpected(ItemIdentifierStack item, IAdditionalTargetInformation info) {
+		supplierModule.itemExpected(item, info);
+	}
+
+	@Override
 	public void addStatusInformation(List<StatusEntry> status) {
 		super.addStatusInformation(status);
 		supplierModule.addStatusInformation(status);

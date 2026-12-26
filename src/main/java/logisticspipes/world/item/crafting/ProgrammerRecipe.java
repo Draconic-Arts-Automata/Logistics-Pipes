@@ -1,5 +1,6 @@
 package logisticspipes.world.item.crafting;
 
+import logisticspipes.utils.FluidIdentifier;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -27,6 +28,14 @@ public class ProgrammerRecipe extends WrappedShapedRecipe {
     public boolean matches(CraftingInput input, Level level) {
         if (!super.matches(input, level)) {
             return false;
+        }
+
+        for (int i = 0; i < input.size(); i++) {
+            ItemStack stack = input.getItem(i);
+            if (stack.is(LPItems.FLUID_CONTAINER) && FluidIdentifier.get(stack) != null) {
+                // Whatever it holds would be gone.
+                return false;
+            }
         }
 
         for (int i = 0; i < input.size(); i++) {

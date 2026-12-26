@@ -1,5 +1,8 @@
 package logisticspipes.modules;
 
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import org.jetbrains.annotations.NotNull;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -60,6 +63,7 @@ public class ModuleActiveSupplier extends LogisticsModule
 
 	private final PlayerCollectionList localModeWatchers = new PlayerCollectionList();
 	private final HashMap<ItemIdentifier, Integer> requestedItems = new HashMap<>();
+	private boolean justLoaded = false;
 
 	// properties for the pattern upgrade
 	public final IntListProperty slotAssignmentPattern = new IntListProperty("slotpattern");
@@ -189,6 +193,11 @@ public class ModuleActiveSupplier extends LogisticsModule
 	public void tick() {
 		final IPipeServiceProvider service = Objects.requireNonNull(this.service);
 		if (!service.isNthTick(100)) {
+			return;
+		}
+		if (justLoaded) {
+			// The pipes that still have orders of this one tell it while the world loads.
+			justLoaded = false;
 			return;
 		}
 
@@ -438,6 +447,17 @@ public class ModuleActiveSupplier extends LogisticsModule
 		final IPipeServiceProvider service = Objects.requireNonNull(this.service);
 		service.getDebug().log("Supplier: Registered Item Lost: " + item);
 		decreaseRequested(item);
+	}
+
+	@Override
+	public void readFromNBT(@NotNull CompoundTag tag, @NotNull HolderLookup.Provider provider) {
+		super.readFromNBT(tag, provider);
+		justLoaded = true;
+	}
+
+	@Override
+	public void itemExpected(ItemIdentifierStack item, IAdditionalTargetInformation info) {
+		requestedItems.merge(item.getItem(), item.getStackSize(), Integer::sum);
 	}
 
 	@Override

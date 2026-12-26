@@ -1,5 +1,6 @@
 package logisticspipes.blocks;
 
+import logisticspipes.utils.SafeNbt;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -145,7 +146,8 @@ public class LogisticsSecurityTileEntity extends LogisticsSolidBlockEntity imple
 	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.loadAdditional(tag, registries);
 		if (tag.contains("UUID")) {
-			secId = UUID.fromString(tag.getString("UUID"));
+			SafeNbt.part(() -> "the id of the security station at " + getBlockPos(),
+					() -> secId = UUID.fromString(tag.getString("UUID")));
 		}
 		allowCC = tag.getBoolean("allowCC");
 		allowAutoDestroy = tag.getBoolean("allowAutoDestroy");

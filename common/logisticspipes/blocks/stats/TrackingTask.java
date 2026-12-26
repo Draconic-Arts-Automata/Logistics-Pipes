@@ -49,7 +49,7 @@ public class TrackingTask {
 		nbt.putIntArray("amountRecorded_A", amountRecorded_A);
 		nbt.putIntArray("amountRecorded_B", amountRecorded_B);
 		nbt.putInt("arrayPos", arrayPos);
-		item.makeNormalStack(1).save(provider, nbt);
+		ItemStackLoader.save(item.makeNormalStack(1), provider, nbt);
 	}
 
 	public void writeToLPData(LPDataOutput output) {
