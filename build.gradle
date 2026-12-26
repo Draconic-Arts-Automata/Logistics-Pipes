@@ -118,6 +118,8 @@ neoForge {
         gameTestServer {
             type = "gameTestServer"
             gameDirectory = file('runs/gameTestServer')
+            // registers the blocks of LPTestBlocks
+            systemProperty 'logisticspipes.gametest', 'true'
         }
     }
 

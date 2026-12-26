@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "a": {
+      "item": "logisticspipes:chip_advanced"
+    },
+    "b": {
+      "tag": "c:dusts/redstone"
+    },
+    "c": {
+      "item": "logisticspipes:frame"
+    },
+    "d": {
+      "tag": "c:gems/quartz"
+    },
+    "e": {
+      "tag": "c:ingots/gold"
+    }
+  },
+  "pattern": [
+    " a ",
+    "bcb",
+    "ded"
+  ],
+  "result": {
+    "count": 1,
+    "id": "logisticspipes:power_provider_rf"
+  }
+}

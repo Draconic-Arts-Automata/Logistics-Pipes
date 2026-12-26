@@ -156,6 +156,8 @@ public class ClientManager {
             LPItems.PIPE_FIREWALL,
             LPItems.PIPE_REQUEST_TABLE,
             LPItems.PIPE_UNROUTED,
+            LPItems.PIPE_FLUID_BASIC,
+            LPItems.PIPE_FLUID_TERMINUS,
             LPItems.PIPE_FLUID_SUPPLIER,
             LPItems.PIPE_FLUID_INSERTION,
             LPItems.PIPE_FLUID_PROVIDER,
