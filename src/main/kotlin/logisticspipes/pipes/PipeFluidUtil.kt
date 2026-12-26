@@ -41,8 +41,8 @@ import logisticspipes.interfaces.ISpecialTankAccessHandler
 import logisticspipes.interfaces.ITankUtil
 import logisticspipes.pipes.basic.fluid.FluidRoutedPipe
 import logisticspipes.proxy.SimpleServiceLocator
+import logisticspipes.utils.CombinedTankUtil
 import logisticspipes.utils.FluidIdentifier
-import logisticspipes.utils.FluidIdentifierStack
 import logisticspipes.utils.SpecialTankUtil
 import logisticspipes.utils.TankUtil
 import logisticspipes.utils.item.ItemIdentifierStack
@@ -75,9 +75,14 @@ object PipeFluidUtil {
         }
         if (tile != null) {
             val fluidHandler = tile.level?.getCapability(Capabilities.FluidHandler.BLOCK, tile.blockPos, dirOnEntity)
-            if (fluidHandler != null) {
-                return TankUtil(fluidHandler)
+            val chemicals = tile.level?.let {
+                SimpleServiceLocator.chemicals.getTankUtil(it, tile.blockPos, dirOnEntity)
             }
+            if (fluidHandler != null) {
+                val fluids = TankUtil(fluidHandler)
+                return if (chemicals != null) CombinedTankUtil(fluids, chemicals) else fluids
+            }
+            return chemicals
         }
         return null
     }
@@ -97,7 +102,6 @@ object PipeFluidUtil {
         val fluidIdentStacks = getAdjacentTanks(false)
             .flatMap { (_, util) ->
                 util.tanks().toList()
-                    .mapNotNull { stack -> FluidIdentifierStack.getFromStack(stack) }
             }
         val distinctionSet = HashSet<FluidIdentifier>()
         val outputList = ArrayList<ItemIdentifierStack>()

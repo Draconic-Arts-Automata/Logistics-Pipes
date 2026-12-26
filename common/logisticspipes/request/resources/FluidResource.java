@@ -125,7 +125,7 @@ public class FluidResource implements IResource {
 		}
 		builder.append(amount);
 		builder.append("mB ");
-		builder.append(liquid.makeFluidStack(1).getHoverName().getString());
+		builder.append(liquid.getHoverName().getString());
 		if (withoutSatellite) {
 			builder.append(' ').append(Component.translatable("misc.logisticspipes.no_fluid_satellite").getString());
 		}

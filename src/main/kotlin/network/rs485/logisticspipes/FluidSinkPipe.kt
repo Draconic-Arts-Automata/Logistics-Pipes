@@ -75,17 +75,23 @@ abstract class FluidSinkPipe(
                 continue
             }
             val onTheWay: Int = this.countOnRoute(stack.fluid)
+            val tanks = transport as PipeFluidTransportLogistics
             var freeSpace = -onTheWay.toLong() - transport.getWaitingAmount(stack.fluid)
+            if (stack.fluid.isChemical) {
+                freeSpace -= tanks.getInnerTank(stack.fluid).getAmount(stack.fluid)
+            }
             for (pair in getAdjacentTanks(true)) {
-                val dir = pair.component1().direction
-                val tank = (transport as PipeFluidTransportLogistics).getIFluidHandler(dir)
+                if (!pair.component2().canHold(stack.fluid)) {
+                    continue
+                }
                 freeSpace += pair.component2().getFreeSpaceInsideTank(stack.fluid).toLong()
-                freeSpace += stack.fluid.getFreeSpaceInsideTank(tank).toLong()
+                freeSpace += tanks.getSideTank(pair.component1().direction, stack.fluid).getFreeSpace(stack.fluid)
                 if (freeSpace >= stack.amount) {
                     return FluidSinkReply(priority, stack.amount.toLong())
                 }
             }
-            return FluidSinkReply(priority, freeSpace)
+            // Less than nothing would still count as an answer, and hide the other pipes that have room.
+            return FluidSinkReply(priority, freeSpace.coerceAtLeast(0))
         }
         return null
     }

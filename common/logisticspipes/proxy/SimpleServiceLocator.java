@@ -9,6 +9,7 @@ package logisticspipes.proxy;
 
 import java.util.LinkedList;
 
+import logisticspipes.interfaces.IChemicalSupport;
 import logisticspipes.interfaces.ISecurityStationManager;
 import logisticspipes.interfaces.routing.IChannelConnectionManager;
 import logisticspipes.interfaces.routing.IChannelManagerProvider;
@@ -59,6 +60,15 @@ public final class SimpleServiceLocator {
 
 	public static void setLogisticsFluidManager(final ILogisticsFluidManager logisticsMngr) {
 		SimpleServiceLocator.logisticsFluidManager = logisticsMngr;
+	}
+
+	/**
+	 * Mekanism's chemicals, or {@link IChemicalSupport#NONE} without Mekanism.
+	 */
+	public static IChemicalSupport chemicals = IChemicalSupport.NONE;
+
+	public static void setChemicalSupport(final IChemicalSupport support) {
+		SimpleServiceLocator.chemicals = support;
 	}
 
 	public static InventoryUtilFactory inventoryUtilFactory;

@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -21,6 +22,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
@@ -41,6 +43,9 @@ import logisticspipes.utils.item.ItemIdentifierStack;
  * The fluid counterpart of {@link ItemIdentifier}: an immutable, interned, unique handle on a fluid
  * identity. Since 1.21 that identity is {@link Fluid} plus a {@link DataComponentPatch}, mirroring
  * how {@link FluidStack} itself is built.
+ * <p>
+ * It can also be a chemical of Mekanism, which the fluid pipes move the same way. Such an identity has
+ * no fluid and no components, only the id in {@link #chemical}.
  */
 public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHolder {
 
@@ -58,6 +63,9 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 	private final static WeakInternCache<FluidKey, FluidIdentifier> patchedIdentifiers =
 			WeakInternCache.create("LogisticsPipes FluidIdentifier Cleanup Thread");
 
+	// The chemicals. Bounded by Mekanism's registry.
+	private final static ConcurrentHashMap<ResourceLocation, FluidIdentifier> chemicalIdentifiers = new ConcurrentHashMap<>();
+
 	private final Object[] ccTypeHolder = new Object[1];
 
 	public final Fluid fluid;
@@ -66,6 +74,12 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 	 * canonical (sanitized), see {@link #get(Fluid, DataComponentPatch)}.
 	 */
 	public final DataComponentPatch components;
+	/**
+	 * The registry id of the chemical this is, or null for a fluid. A fluid and a chemical can have the
+	 * same id, and are different all the same.
+	 */
+	@Nullable
+	public final ResourceLocation chemical;
 	/**
 	 * Allocation-order tiebreaker keeping {@link #compareTo} a total order consistent with
 	 * {@link #equals}. Replaces the old {@code uniqueID}, which was a random int drawn from a fresh
@@ -78,8 +92,13 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 	private String sortKey = null;
 
 	private FluidIdentifier(Fluid fluid, DataComponentPatch components) {
+		this(fluid, components, null);
+	}
+
+	private FluidIdentifier(Fluid fluid, DataComponentPatch components, @Nullable ResourceLocation chemical) {
 		this.fluid = fluid;
 		this.components = components;
+		this.chemical = chemical;
 		this.serial = FluidIdentifier.serialCounter.getAndIncrement();
 	}
 
@@ -101,6 +120,14 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 	 */
 	public static FluidIdentifier get(Fluid fluid) {
 		return FluidIdentifier.getOrCreateSimple(fluid);
+	}
+
+	/**
+	 * The identity of the chemical with this registry id.
+	 */
+	public static FluidIdentifier getChemical(ResourceLocation chemical) {
+		return FluidIdentifier.chemicalIdentifiers.computeIfAbsent(chemical,
+				id -> new FluidIdentifier(Fluids.EMPTY, DataComponentPatch.EMPTY, id));
 	}
 
 	/**
@@ -149,28 +176,31 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 
 	/**
 	 * The fluid held by a container item, looked up through LP's own container registry first, then
-	 * the item's fluid-handler capability, then {@link FluidUtil}.
+	 * the item's fluid-handler capability, then {@link FluidUtil}. The chemical in it, if there is no
+	 * fluid.
 	 */
 	@Nullable
 	public static FluidIdentifier get(ItemIdentifierStack stack) {
-		FluidStack f = null;
 		FluidIdentifierStack fstack = SimpleServiceLocator.logisticsFluidManager.getFluidFromContainer(stack, LPRegistries.access());
 		if (fstack != null) {
-			f = fstack.makeFluidStack();
+			return fstack.getFluid();
+		}
+		FluidStack f = null;
+		ItemStack itemStack = stack.makeNormalStack();
+		var capability = itemStack.getCapability(Capabilities.FluidHandler.ITEM);
+		if (capability != null) {
+			f = IntStream.range(0, capability.getTanks())
+					.mapToObj(capability::getFluidInTank)
+					.filter(s -> !s.isEmpty())
+					.findFirst()
+					.orElse(null);
 		}
 		if (f == null) {
-			ItemStack itemStack = stack.makeNormalStack();
-			var capability = itemStack.getCapability(Capabilities.FluidHandler.ITEM);
-			if (capability != null) {
-				f = IntStream.range(0, capability.getTanks())
-						.mapToObj(capability::getFluidInTank)
-						.filter(s -> !s.isEmpty())
-						.findFirst()
-						.orElse(null);
-			}
+			f = FluidUtil.getFluidContained(itemStack).orElse(null);
 		}
-		if (f == null) {
-			f = FluidUtil.getFluidContained(stack.makeNormalStack()).orElse(null);
+		if (f == null || f.isEmpty()) {
+			ResourceLocation chemical = SimpleServiceLocator.chemicals.getChemicalInItem(itemStack);
+			return chemical == null ? null : FluidIdentifier.getChemical(chemical);
 		}
 		return FluidIdentifier.get(f);
 	}
@@ -181,10 +211,32 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 		return fluid;
 	}
 
+	public boolean isChemical() {
+		return chemical != null;
+	}
+
 	/**
-	 * The registry name of this fluid, e.g. {@code minecraft:water}.
+	 * Whether this is a chemical that may only be kept in blocks meant for it, and is let out as
+	 * radiation when such a block is broken.
+	 */
+	public boolean isRadioactive() {
+		return chemical != null && SimpleServiceLocator.chemicals.isRadioactive(chemical);
+	}
+
+	/**
+	 * The name to show to a player.
+	 */
+	public Component getHoverName() {
+		return chemical != null ? SimpleServiceLocator.chemicals.getName(chemical) : makeFluidStack(1).getHoverName();
+	}
+
+	/**
+	 * The registry name of this fluid, e.g. {@code minecraft:water}, or of the chemical.
 	 */
 	public String getFluidID() {
+		if (chemical != null) {
+			return chemical.toString();
+		}
 		ResourceLocation key = BuiltInRegistries.FLUID.getKey(fluid);
 		return key != null ? key.toString() : "unknown";
 	}
@@ -208,7 +260,13 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 		return data != null && data.isPresent() ? data.get().copyTag() : null;
 	}
 
+	/**
+	 * @throws IllegalStateException for a chemical. An empty stack in its place would lose it.
+	 */
 	public FluidStack makeFluidStack(int amount) {
+		if (chemical != null) {
+			throw new IllegalStateException("Not a fluid: " + this);
+		}
 		return new FluidStack(fluid.builtInRegistryHolder(), amount, components);
 	}
 
@@ -221,6 +279,9 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 	}
 
 	public int getFreeSpaceInsideTank(IFluidHandler tank) {
+		if (chemical != null) {
+			return 0;
+		}
 		FluidStack liquid = tank.getFluidInTank(0);
 		if (liquid == null || liquid.isEmpty()) {
 			return tank.getTankCapacity(0);
@@ -246,8 +307,8 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 	}
 
 	/**
-	 * Every component-free fluid identity a tank can actually hold, in a stable order. This drives
-	 * the fluid picker GUI.
+	 * Every component-free fluid identity a tank can actually hold, in a stable order, followed by every
+	 * chemical. This drives the fluid picker GUI.
 	 * <p>
 	 * Two filters matter here. Every flowing fluid is registered twice, as a source and as a flowing
 	 * variant ({@code minecraft:water} and {@code minecraft:flowing_water}), and both map to the
@@ -265,6 +326,9 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 				list.add(ident);
 			}
 		}
+		for (ResourceLocation id : SimpleServiceLocator.chemicals.getAllChemicals()) {
+			list.add(FluidIdentifier.getChemical(id));
+		}
 		list.sort(null);
 		return Collections.unmodifiableCollection(list);
 	}
@@ -274,7 +338,7 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 	 * fluid nor the flowing variant of a source fluid.
 	 */
 	public boolean isSelectable() {
-		return fluid != Fluids.EMPTY && fluid.isSource(fluid.defaultFluidState());
+		return chemical != null || fluid != Fluids.EMPTY && fluid.isSource(fluid.defaultFluidState());
 	}
 
 	/* Identity */
@@ -287,12 +351,12 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 		if (!(that instanceof FluidIdentifier other)) {
 			return false;
 		}
-		return fluid == other.fluid && components.equals(other.components);
+		return fluid == other.fluid && components.equals(other.components) && Objects.equals(chemical, other.chemical);
 	}
 
 	@Override
 	public int hashCode() {
-		return fluid.hashCode() * 31 + components.hashCode();
+		return chemical != null ? chemical.hashCode() : fluid.hashCode() * 31 + components.hashCode();
 	}
 
 	/**
@@ -339,6 +403,9 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 		if (this == o) {
 			return 0;
 		}
+		if (chemical != null || o.chemical != null) {
+			return chemical == null ? -1 : o.chemical == null ? 1 : chemical.compareTo(o.chemical);
+		}
 		int c = Integer.compare(BuiltInRegistries.FLUID.getId(fluid), BuiltInRegistries.FLUID.getId(o.fluid));
 		if (c != 0) {
 			return c;
@@ -354,7 +421,7 @@ public class FluidIdentifier implements Comparable<FluidIdentifier>, ILPCCTypeHo
 
 	@Override
 	public String toString() {
-		return getFluidID() + (components.isEmpty() ? "" : ":" + sortKey());
+		return (chemical != null ? "chemical " : "") + getFluidID() + (components.isEmpty() ? "" : ":" + sortKey());
 	}
 
 	@Override

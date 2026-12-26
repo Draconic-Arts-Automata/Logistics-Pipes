@@ -58,7 +58,7 @@ public class PipeItemsFluidSupplier extends CoreRoutedPipe implements IRequestIt
 					return false;
 				}
 				ITankUtil tank = PipeFluidUtil.INSTANCE.getTankUtilForTE(tile, dir.getOpposite());
-				return tank != null && tank.containsTanks();
+				return tank != null && tank.containsFluidTanks();
 			}
 		}, item);
 
@@ -142,7 +142,7 @@ public class PipeItemsFluidSupplier extends CoreRoutedPipe implements IRequestIt
 
 		for (NeighborTileEntity<BlockEntity> neighbor : getAdjacent().fluidTanks()) {
 			final ITankUtil tankUtil = LPNeighborTileEntityKt.getTankUtil(neighbor);
-			if (tankUtil == null || !tankUtil.containsTanks()) {
+			if (tankUtil == null || !tankUtil.containsFluidTanks()) {
 				continue;
 			}
 
@@ -162,8 +162,6 @@ public class PipeItemsFluidSupplier extends CoreRoutedPipe implements IRequestIt
 			HashMap<FluidIdentifier, Integer> haveFluids = new HashMap<>();
 
 			tankUtil.tanks()
-					.map(tank -> FluidIdentifierStack.getFromStack(tank))
-					.filter(Objects::nonNull)
 					.forEach(fluid -> {
 						if (wantFluids.containsKey(fluid.getFluid())) {
 							haveFluids.merge(fluid.getFluid(), fluid.getAmount(), Integer::sum);

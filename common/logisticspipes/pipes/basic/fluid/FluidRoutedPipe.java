@@ -18,6 +18,7 @@ import logisticspipes.textures.Textures;
 import logisticspipes.textures.Textures.TextureType;
 import logisticspipes.transport.LPTravelingItem.LPTravelingItemServer;
 import logisticspipes.transport.PipeFluidTransportLogistics;
+import logisticspipes.transport.PipeTank;
 import logisticspipes.utils.CacheHolder.CacheTypes;
 import logisticspipes.utils.FluidIdentifier;
 import logisticspipes.utils.FluidIdentifierStack;
@@ -30,9 +31,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 import network.rs485.logisticspipes.connection.LPNeighborTileEntityKt;
 import network.rs485.logisticspipes.connection.NeighborTileEntity;
 
@@ -111,6 +110,9 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 		if (tile instanceof IFluidHandler) {
 			fluidTile = true;
 		}
+		if (!fluidTile && tile != null && tile.getLevel() != null) {
+			fluidTile = SimpleServiceLocator.chemicals.getTankUtil(tile.getLevel(), tile.getBlockPos(), dir.getOpposite()) != null;
+		}
 		if (!fluidTile) {
 			return false;
 		}
@@ -135,6 +137,7 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 	public void enabledUpdateEntity() {
 		super.enabledUpdateEntity();
 		if (canInsertFromSideToTanks()) {
+			final PipeFluidTransportLogistics tanks = (PipeFluidTransportLogistics) transport;
 			int validDirections = 0;
 			final List<Pair<NeighborTileEntity<BlockEntity>, ITankUtil>> list =
 					PipeFluidUtil.INSTANCE.getAdjacentTanks(this, true);
@@ -144,28 +147,15 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 						continue;
 					}
 				}
-				FluidTank internalTank = ((PipeFluidTransportLogistics) transport).sideTanks[pair.getValue1().getDirection().ordinal()];
 				validDirections++;
-				if (internalTank.getFluid().isEmpty()) {
-					continue;
-				}
-				int filled = pair.getValue2().fill(FluidIdentifierStack.getFromStack(internalTank.getFluid()), true);
-				if (filled == 0) {
-					continue;
-				}
-				FluidStack drain = internalTank.drain(filled, IFluidHandler.FluidAction.EXECUTE);
-				if (drain == null || filled != drain.getAmount()) {
-					if (LogisticsPipes.isDEBUG()) {
-						throw new UnsupportedOperationException("Fluid Multiplication");
+				for (PipeTank tank : tanks.getSideTanks(pair.getValue1().getDirection())) {
+					FluidIdentifierStack content = tank.getContent();
+					if (content != null) {
+						FluidRoutedPipe.takeOut(tank, pair.getValue2().fill(content, true));
 					}
 				}
 			}
 			if (validDirections == 0) {
-				return;
-			}
-			FluidTank tank = ((PipeFluidTransportLogistics) transport).internalTank;
-			FluidStack stack = tank.getFluid();
-			if (stack.isEmpty()) {
 				return;
 			}
 			for (Pair<NeighborTileEntity<BlockEntity>, ITankUtil> pair : list) {
@@ -174,23 +164,27 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 						continue;
 					}
 				}
-				FluidTank tankSide = ((PipeFluidTransportLogistics) transport).sideTanks[pair.getValue1().getDirection().ordinal()];
-				stack = tank.getFluid();
-				if (stack.isEmpty()) {
-					continue;
-				}
-				stack = stack.copy();
-				int filled = tankSide.fill(stack, IFluidHandler.FluidAction.EXECUTE);
-				if (filled == 0) {
-					continue;
-				}
-				FluidStack drain = tank.drain(filled, IFluidHandler.FluidAction.EXECUTE);
-				if (drain == null || filled != drain.getAmount()) {
-					if (LogisticsPipes.isDEBUG()) {
-						throw new UnsupportedOperationException("Fluid Multiplication");
+				for (PipeTank tank : tanks.getInnerTanks()) {
+					FluidIdentifierStack content = tank.getContent();
+					if (content != null && pair.getValue2().canHold(content.getFluid())) {
+						FluidRoutedPipe.takeOut(tank,
+								tanks.getSideTank(pair.getValue1().getDirection(), content.getFluid()).fill(content, true));
 					}
 				}
 			}
+		}
+	}
+
+	/**
+	 * Removes what has gone from {@code tank} into another one.
+	 */
+	private static void takeOut(PipeTank tank, int amount) {
+		if (amount == 0) {
+			return;
+		}
+		FluidIdentifierStack drained = tank.drain(amount, true);
+		if ((drained == null || drained.getAmount() != amount) && LogisticsPipes.isDEBUG()) {
+			throw new UnsupportedOperationException("Fluid Multiplication");
 		}
 	}
 
@@ -228,13 +222,17 @@ public abstract class FluidRoutedPipe extends CoreRoutedPipe {
 				break;
 			}
 			left.lowerAmount(util.getValue2().fill(left, true));
+			if (left.getFluid().isChemical() && util.getValue1().getDirection() == side && !util.getValue2().canHold(left.getFluid())) {
+				// Full, or closed to it. In the middle of the pipe it can still go to another side.
+				side = null;
+			}
 		}
 		PipeFluidTransportLogistics tanks = (PipeFluidTransportLogistics) transport;
 		if (side != null && left.getAmount() > 0) {
-			left.lowerAmount(tanks.sideTanks[side.ordinal()].fill(left.makeFluidStack(), IFluidHandler.FluidAction.EXECUTE));
+			left.lowerAmount(tanks.getSideTank(side, left.getFluid()).fill(left, true));
 		}
 		if (left.getAmount() > 0) {
-			left.lowerAmount(tanks.internalTank.fill(left.makeFluidStack(), IFluidHandler.FluidAction.EXECUTE));
+			left.lowerAmount(tanks.getInnerTank(left.getFluid()).fill(left, true));
 		}
 		return liquid.getAmount() - left.getAmount();
 	}

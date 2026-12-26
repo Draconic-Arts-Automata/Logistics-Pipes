@@ -1,5 +1,6 @@
 package logisticspipes.utils;
 
+import java.util.Objects;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
 
@@ -60,11 +61,14 @@ public abstract class NetworkTankUtil implements ITankUtil {
 
     @Override
     public int fill(FluidIdentifierStack stack, boolean doFill) {
-        return insert(stack.makeFluidStack(), !doFill);
+        return stack.getFluid().isChemical() ? 0 : insert(stack.makeFluidStack(), !doFill);
     }
 
     @Override
     public @Nullable FluidIdentifierStack drain(FluidIdentifierStack stack, boolean doDrain) {
+        if (stack.getFluid().isChemical()) {
+            return null;
+        }
         FluidStack wanted = stack.makeFluidStack();
         int drained = extract(wanted, !doDrain);
         if (drained <= 0) {
@@ -97,17 +101,17 @@ public abstract class NetworkTankUtil implements ITankUtil {
     }
 
     @Override
-    public Stream<FluidStack> tanks() {
-        return storedFluids();
+    public Stream<FluidIdentifierStack> tanks() {
+        return storedFluids().map(FluidIdentifierStack::getFromStack).filter(Objects::nonNull);
     }
 
     @Override
     public boolean canDrain(FluidIdentifier fluid) {
-        return storedAmount(fluid.makeFluidStack(1)) > 0;
+        return !fluid.isChemical() && storedAmount(fluid.makeFluidStack(1)) > 0;
     }
 
     @Override
     public int getFreeSpaceInsideTank(FluidIdentifier type) {
-        return insert(type.makeFluidStack(NetworkTankUtil.UNLIMITED), true);
+        return type.isChemical() ? 0 : insert(type.makeFluidStack(NetworkTankUtil.UNLIMITED), true);
     }
 }

@@ -29,11 +29,14 @@ import logisticspipes.utils.tuples.Pair;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 public class LogisticsFluidManager implements ILogisticsFluidManager {
+
+	private static final String CHEMICAL_KEY = "chemicalStack";
 
 	@Override
 	public @Nullable Pair<Integer, FluidSinkReply> getBestReply(FluidIdentifierStack stack, IRouter sourceRouter, List<Integer> jamList) {
@@ -62,6 +65,18 @@ public class LogisticsFluidManager implements ILogisticsFluidManager {
 	@Override
 	public ItemIdentifierStack getFluidContainer(FluidIdentifierStack stack, HolderLookup.Provider provider) {
 		ItemStack item = new ItemStack(LPItems.FLUID_CONTAINER.get(), 1);
+		ResourceLocation chemical = stack.getFluid().chemical;
+		if (chemical != null) {
+			if (stack.getAmount() > 0) {
+				CompoundTag content = new CompoundTag();
+				content.putString("id", chemical.toString());
+				content.putInt("amount", stack.getAmount());
+				CompoundTag nbt = new CompoundTag();
+				nbt.put(CHEMICAL_KEY, content);
+				item.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt));
+			}
+			return ItemIdentifierStack.getFromStack(item);
+		}
         FluidStack fluidStack = stack.makeFluidStack();
         if (!fluidStack.isEmpty()) {
             CompoundTag nbt = new CompoundTag();
@@ -86,6 +101,11 @@ public class LogisticsFluidManager implements ILogisticsFluidManager {
 				return FluidIdentifierStack.getFromStack(
 						FluidStack.parse(provider, Objects.requireNonNull(tag.get("fluidStack"))).orElse(FluidStack.EMPTY)
 				);
+			}
+			CompoundTag content = tag.getCompound(CHEMICAL_KEY);
+			ResourceLocation chemical = ResourceLocation.tryParse(content.getString("id"));
+			if (chemical != null && content.getInt("amount") > 0) {
+				return FluidIdentifier.getChemical(chemical).makeFluidIdentifierStack(content.getInt("amount"));
 			}
 		}
 		return null;
