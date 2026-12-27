@@ -325,6 +325,10 @@ def lastCommit = providers.exec {
 tasks.named('jar', Jar).configure {
     from(sourceSets.main.output)
     from(sourceSets.api.output)
+    // The license and what this version changed go with every copy
+    from(['LICENSE.md', 'CHANGES.md']) {
+        into 'META-INF'
+    }
     manifest {
         attributes([
             'Specification-Title'   : project.name,

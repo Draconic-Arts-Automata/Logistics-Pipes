@@ -1,22 +1,25 @@
 modLoader = "javafml"
 loaderVersion = "${loader_version_range}"
 license     = "MMPL-1.0.1"
+issueTrackerURL = "https://github.com/Draconic-Arts-Automata/Logistics-Pipes/issues"
 
 [[mods]]
     modId = "${mod_id}"
     version = "${mod_version}"
-    displayName = "Logistics Pipes 2"
+    displayName = "Logistics Pipes: Draconic Arts Edition"
     description = '''
-        Logistics Pipes 2 is a NeoForge 1.21.1 revival of the classic Logistics Pipes:
-        request-based item routing, automated crafting, and modular chassis pipes,
-        brought back to modern Minecraft.
+        Request-based item routing, automated crafting and modular chassis pipes,
+        with crafting through Applied Energistics 2 and Refined Storage, linked
+        networks, and fluids and Mekanism chemicals in the pipes.
 
-        Originally by Krapht; 1.12.2 codebase by the RS485 LP team. This port is
-        maintained by NoZeroG and Edivad99 and distributed under the MMPL-1.0.1.
+        An unofficial, changed version of Logistics Pipes, distributed under the
+        MMPL-1.0.1. Originally by Krapht; 1.12.2 codebase by the RS485 LP team;
+        ported to modern Minecraft by NoZeroG and Edivad99. They did not make this
+        version and do not support it: please do not report its problems to them.
+        What was changed is in CHANGES.md, also in the jar's META-INF folder.
     '''
-    authors = "NoZeroG and Edivad99 (NeoForge port), RS485 & LP Team (original 1.12.2), Krapht (original concept)"
-    displayURL = "https://github.com/Edivad99/Logistic-Pipes-2"
-    issueTrackerURL = "https://github.com/Edivad99/Logistic-Pipes-2/issues"
+    authors = "Draconic Arts Automata, NoZeroG and Edivad99 (NeoForge port), RS485 & LP Team (original 1.12.2), Krapht (original concept)"
+    displayURL = "https://github.com/Draconic-Arts-Automata/Logistics-Pipes"
 
 [[dependencies.logisticspipes]]
     type = "required"
