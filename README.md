@@ -43,7 +43,7 @@ Java 21 is needed; Gradle finds or downloads it.
 - **Edivad99**: the port to NeoForge 1.21.1 and later
 - **Draconic Arts Automata**: the changes in this version
 
-## Bugs and contact
+## Bugs
 Please report bugs in the [issue tracker](https://github.com/Draconic-Arts-Automata/Logistics-Pipes/issues).
 
 ## License
