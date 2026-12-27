@@ -1,11 +1,14 @@
 # Logistics Pipes: Draconic Arts Edition
 
+This edition of the mod is developed and maintained using AI generated code and assets. The original mod is the work of its makers.
+
+It is a fork of [Logistics Pipes: Rerouted](https://github.com/Edivad99/Logistics-Pipes-Rerouted) by NoZeroG and Edivad99. That mod goes back to the original Logistics Pipes, an idea by Krapht, in the 1.12.2 version by the RS485 team.
+
 Pipes that bring you what you ask for: request items from a network, let it craft what is missing, and sort the rest. For
 Minecraft 1.21.1 on NeoForge.
 
-This is an **unofficial, changed version** of [Logistics Pipes: Rerouted](https://github.com/Edivad99/Logistics-Pipes-Rerouted) by
-NoZeroG and Edivad99. They did not make it and do not support it, so please report problems with it in
-[our own issue tracker](https://github.com/Draconic-Arts-Automata/Logistics-Pipes/issues), not in theirs.
+This is an **unofficial, changed version**. NoZeroG and Edivad99 did not make it and do not support it, so please report problems
+with it in [our own issue tracker](https://github.com/Draconic-Arts-Automata/Logistics-Pipes/issues), not in theirs.
 
 ## What is different
 Crafting through Applied Energistics 2 and Refined Storage, networks linked over any distance, all fluid pipes with
@@ -39,6 +42,9 @@ Java 21 is needed; Gradle finds or downloads it.
 - **NoZeroG**: the port to modern Minecraft
 - **Edivad99**: the port to NeoForge 1.21.1 and later
 - **Draconic Arts Automata**: the changes in this version
+
+## Bugs and contact
+Please report bugs in the [issue tracker](https://github.com/Draconic-Arts-Automata/Logistics-Pipes/issues).
 
 ## License
 Minecraft Mod Public License 1.0.1, as the original: see [LICENSE.md](LICENSE.md). The build template is under the MIT License, see
